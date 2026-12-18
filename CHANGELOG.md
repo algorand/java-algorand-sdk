@@ -1,5 +1,16 @@
 # 2.11.1
 
+<!-- Release notes generated using configuration in .github/release.yml at release/2.11.1 -->
+
+## What's Changed
+### Bugfixes
+* fix: bump dependencies to address CVE-2026-21452 by @joe-p in https://github.com/algorand/java-algorand-sdk/pull/952
+
+
+**Full Changelog**: https://github.com/algorand/java-algorand-sdk/compare/v2.11.0...2.11.1
+
+# 2.11.1
+
 <!-- Release notes written manually due to bug in release note generator returning null -->
 
 ## What's Changed

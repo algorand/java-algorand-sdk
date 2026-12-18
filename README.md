@@ -19,7 +19,7 @@ Maven:
 <dependency>
     <groupId>com.algorand</groupId>
     <artifactId>algosdk</artifactId>
-    <version>2.11.0</version>
+    <version>2.11.1</version>
 </dependency>
 ```
 
