@@ -119,6 +119,15 @@ public class Applications {
         this.transaction = builder.build();
     }
 
+    /**
+     * Newer versions of algod report the cost of the failing opcode in budget errors, e.g.
+     * "executing intc_1 (1): local program cost was 700" instead of "executing intc_1: local program cost was 700".
+     * Strip the opcode cost so the comparison works regardless of the algod version or feature file revision.
+     */
+    private static String normalizeEvalError(String message) {
+        return message.replaceAll("(executing \\S+) \\(\\d+\\):", "$1:");
+    }
+
     @Given("I sign and submit the transaction, saving the txid. If there is an error it is {string}.")
     public void sendTransactionWithTransientAccountAndCheckForError(String error) throws Exception {
         SignedTransaction stx = this.transientAccount.transientAccount.signTransaction(this.transaction);
@@ -129,7 +138,7 @@ public class Applications {
         // If an error was expected, make sure it is set correctly.
         if (StringUtils.isNotEmpty(error)) {
             assertThat(rPost.isSuccessful()).isFalse();
-            assertThat(rPost.message()).containsIgnoringCase(error);
+            assertThat(normalizeEvalError(rPost.message())).containsIgnoringCase(normalizeEvalError(error));
             return;
         }
 

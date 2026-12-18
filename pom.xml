@@ -37,8 +37,8 @@
         <assertj.version>3.27.7</assertj.version>
         <cucumber.version>6.6.0</cucumber.version>
         <mockito.version>3.5.7</mockito.version>
-        <jackson.version>2.18.6</jackson.version>
-        <jacksonmsgp.version>0.9.9</jacksonmsgp.version>
+        <jackson.version>2.18.11</jackson.version>
+        <jacksonmsgp.version>0.9.11</jacksonmsgp.version>
         <maven.compiler.plugin.version>3.8.1</maven.compiler.plugin.version>
         <maven.javadoc.plugin.version>3.2.0</maven.javadoc.plugin.version>
         <maven.surefire.version>3.0.0-M5</maven.surefire.version>
@@ -116,7 +116,7 @@
         <dependency>
           <groupId>org.bouncycastle</groupId>
           <artifactId>bcprov-jdk15to18</artifactId>
-          <version>1.78</version>
+          <version>1.85</version>
         </dependency>
         <dependency>
           <groupId>org.msgpack</groupId>
@@ -131,7 +131,7 @@
         <dependency>
           <groupId>com.google.guava</groupId>
           <artifactId>guava</artifactId>
-          <version>32.0.1-android</version>
+          <version>33.7.2-android</version>
         </dependency>
 
         <!-- test dependencies -->

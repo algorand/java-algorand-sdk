@@ -19,7 +19,7 @@ import java.security.*;
 import java.nio.charset.StandardCharsets;
 import java.security.spec.X509EncodedKeySpec;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
-import org.bouncycastle.asn1.edec.EdECObjectIdentifiers;
+import org.bouncycastle.asn1.ASN1ObjectIdentifier;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
 
 import java.io.ByteArrayOutputStream;
@@ -44,6 +44,8 @@ public class Address implements Serializable {
     // signature algorithm for verifying signature
     private static final String SIGN_ALGO = "EdDSA";
     private static final String KEY_ALGO = "Ed25519";
+    // id-Ed25519 (RFC 8410)
+    private static final ASN1ObjectIdentifier ED25519_OID = new ASN1ObjectIdentifier("1.3.101.112");
     // prefix for signing bytes
     private static final byte[] BYTES_SIGN_PREFIX = ("MX").getBytes(StandardCharsets.UTF_8);
     // prefix for hashing application ID
@@ -164,7 +166,7 @@ public class Address implements Serializable {
         X509EncodedKeySpec pkS;
         try {
             // Wrap the public key in ASN.1 format.
-            SubjectPublicKeyInfo publicKeyInfo = new SubjectPublicKeyInfo(new AlgorithmIdentifier(EdECObjectIdentifiers.id_Ed25519), this.bytes);
+            SubjectPublicKeyInfo publicKeyInfo = new SubjectPublicKeyInfo(new AlgorithmIdentifier(ED25519_OID), this.bytes);
             pkS = new X509EncodedKeySpec(publicKeyInfo.getEncoded());
         } catch (IOException e) {
             throw new RuntimeException("could not parse raw key bytes", e);
