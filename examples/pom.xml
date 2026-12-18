@@ -11,8 +11,8 @@
     <properties>
         <maven.compiler.source>1.8</maven.compiler.source>
         <maven.compiler.target>1.8</maven.compiler.target>
-        <jackson.version>2.18.6</jackson.version>
-        <jacksonmsgp.version>0.9.9</jacksonmsgp.version>
+        <jackson.version>2.18.11</jackson.version>
+        <jacksonmsgp.version>0.9.11</jacksonmsgp.version>
     </properties>
 
     <dependencies>
@@ -69,7 +69,7 @@
         <dependency>
             <groupId>org.bouncycastle</groupId>
             <artifactId>bcprov-jdk15to18</artifactId>
-            <version>1.78</version>
+            <version>1.85</version>
         </dependency>
         <dependency>
             <groupId>org.msgpack</groupId>
@@ -84,7 +84,7 @@
         <dependency>
             <groupId>com.google.guava</groupId>
             <artifactId>guava</artifactId>
-            <version>32.0.1-android</version>
+            <version>33.7.2-android</version>
         </dependency>
         <dependency>
             <groupId>junit</groupId>
