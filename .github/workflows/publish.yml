@@ -30,12 +30,30 @@ jobs:
           java-version: '11'
           distribution: 'temurin'
           architecture: x64
+          cache: 'maven'
+
+      # Written as a global settings file (passed via -gs) rather than ~/.m2/settings.xml,
+      # because the second setup-java step below overwrites ~/.m2/settings.xml.
+      - name: Use Google's Maven Central mirror
+        run: |
+          cat > "$RUNNER_TEMP/maven-mirror-settings.xml" <<'EOF'
+          <settings>
+            <mirrors>
+              <mirror>
+                <id>google-maven-central</id>
+                <name>Google Maven Central mirror</name>
+                <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+                <mirrorOf>central</mirrorOf>
+              </mirror>
+            </mirrors>
+          </settings>
+          EOF
 
       - name: Build with Maven
-        run: mvn package
+        run: mvn -gs "$RUNNER_TEMP/maven-mirror-settings.xml" package
 
       - name: Publish to Local Maven Repo
-        run: mvn deploy -P github,default
+        run: mvn -gs "$RUNNER_TEMP/maven-mirror-settings.xml" deploy -P github,default
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -50,7 +68,7 @@ jobs:
           user_email: 'github-actions[bot]@users.noreply.github.com'
 
       - name: Build Javadocs/Site
-        run: mvn site -P github,default
+        run: mvn -gs "$RUNNER_TEMP/maven-mirror-settings.xml" site -P github,default
 
       - name: Publish Javadocs to gh-pages branch
         uses: peaceiris/actions-gh-pages@v3
@@ -74,7 +92,7 @@ jobs:
           gpg-passphrase: MAVEN_GPG_PASSPHRASE # env variable for GPG private key passphrase
 
       - name: Publish to Apache Maven Central
-        run: mvn deploy -P release,default
+        run: mvn -gs "$RUNNER_TEMP/maven-mirror-settings.xml" deploy -P release,default
         env:
           MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
           MAVEN_CENTRAL_TOKEN: ${{ secrets.MAVEN_CENTRAL_TOKEN }}
