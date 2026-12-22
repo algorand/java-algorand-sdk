@@ -14,6 +14,10 @@ import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 @JsonPropertyOrder(alphabetic = true)
 @JsonInclude(JsonInclude.Include.NON_DEFAULT)
 public class HeartbeatTxnFields implements Serializable {
+    // The computed default before hbChallengeDiscount was added, so that transactions, which all
+    // hold a HeartbeatTxnFields, stay readable when serialized by earlier versions
+    private static final long serialVersionUID = -2108861775489230540L;
+
     @JsonProperty("a")
     public Address hbAddress = new Address();
 

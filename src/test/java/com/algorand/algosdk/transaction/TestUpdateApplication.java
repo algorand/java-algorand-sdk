@@ -148,6 +148,30 @@ public class TestUpdateApplication {
     }
 
     @Test
+    public void testMethodCallAllowsMaxExtraPages() throws NoSuchAlgorithmException {
+        Account account = new Account();
+
+        // v42 raised the maximum from 3 to 7
+        MethodCallParams params = MethodCallTransactionBuilder.Builder()
+                .onComplete(Transaction.OnCompletion.UpdateApplicationOC)
+                .sender(account.getAddress())
+                .signer(account.getTransactionSigner())
+                .applicationId(1001L)
+                .method(new Method("foo()void"))
+                .approvalProgram(program())
+                .clearStateProgram(program())
+                .extraPages(7L)
+                .firstValid(BigInteger.valueOf(1000))
+                .lastValid(BigInteger.valueOf(2000))
+                .genesisHash(Encoder.decodeFromBase64(GENESIS_HASH))
+                .genesisID("testnet-v1.0")
+                .flatFee(BigInteger.valueOf(1000))
+                .build();
+
+        assertEquals(Long.valueOf(7L), params.createTransactions().get(0).txn.extraPages);
+    }
+
+    @Test
     public void testMethodCallUpdateRejectsLocalSchema() throws NoSuchAlgorithmException {
         Account account = new Account();
 
