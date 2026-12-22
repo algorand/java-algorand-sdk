@@ -2,6 +2,7 @@
 @unit.abijson.byname
 @unit.algod
 @unit.algod.account_info_extras
+@unit.algod.block_load
 @unit.algod.ledger_refactoring
 @unit.algod.heartbeat
 @unit.algod.heartbeat.msgp

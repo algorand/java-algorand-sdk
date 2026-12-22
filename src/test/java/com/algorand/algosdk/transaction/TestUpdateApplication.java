@@ -59,7 +59,7 @@ public class TestUpdateApplication {
     }
 
     @Test
-    public void testUpdateWithoutSchemaKeepsDefaults() throws NoSuchAlgorithmException {
+    public void testUpdateWithoutSchemaKeepsDefaults() throws Exception {
         Transaction txn = ApplicationUpdateTransactionBuilder.Builder()
                 .sender(new Address(SENDER_ADDR))
                 .applicationId(1001L)
@@ -72,6 +72,13 @@ public class TestUpdateApplication {
 
         assertEquals(Long.valueOf(0L), txn.extraPages);
         assertEquals(new StateSchema(), txn.globalStateSchema);
+
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, Object> fields = Encoder.decodeFromMsgPack(
+                Encoder.encodeToMsgPack(txn), java.util.Map.class);
+        assertFalse(fields.containsKey("apls"), "apls must be omitted");
+        assertFalse(fields.containsKey("apgs"), "apgs must be omitted");
+        assertFalse(fields.containsKey("apep"), "apep must be omitted");
     }
 
     @Test

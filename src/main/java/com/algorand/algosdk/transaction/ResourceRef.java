@@ -7,7 +7,6 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.util.Arrays;
-import java.util.Objects;
 
 /**
  * ResourceRef is a reference to a resource in an application call transaction.
@@ -15,8 +14,12 @@ import java.util.Objects;
  * At most one resource type should be set per ResourceRef instance. An empty
  * ResourceRef is meaningful: it requests a box I/O quota bump without naming a
  * resource, and encodes canonically as an empty map.
+ *
+ * The canonical encoding omits zero values (id or index 0, empty name, zero
+ * address, all-zero compound reference). Fields keep such values as they were
+ * set, but encoding, equality and isEmpty() treat them as absent.
  */
-@JsonInclude(JsonInclude.Include.NON_DEFAULT)
+@JsonInclude(value = JsonInclude.Include.CUSTOM, valueFilter = ResourceRef.ZeroFilter.class)
 public class ResourceRef {
 
     private static final Address ZERO_ADDRESS = new Address();
@@ -46,9 +49,8 @@ public class ResourceRef {
 
     /**
      * JsonCreator constructor for ResourceRef deserialization.
-     * Empty ResourceRef objects (all fields null) stay empty so they re-encode
-     * canonically as an empty map. Zero values are normalized to absent, like
-     * the factory methods do, because the canonical encoding omits them.
+     * Empty ResourceRef objects (all fields null) are converted to empty box references,
+     * which encode as an empty map.
      */
     @JsonCreator
     public ResourceRef(
@@ -59,48 +61,48 @@ public class ResourceRef {
             @JsonProperty("l") LocalsRef locals,
             @JsonProperty("b") BoxRef box) {
         if (address != null) {
-            this.address = forAddress(new Address(address)).address;
+            this.address = new Address(address);
         }
-        this.asset = asset == null ? null : forAsset(asset).asset;
-        this.app = app == null ? null : forApp(app).app;
-        this.holding = forHolding(holding).holding;
-        this.locals = forLocals(locals).locals;
-        this.box = forBox(box).box;
+        this.asset = asset;
+        this.app = app;
+        this.holding = holding;
+        this.locals = locals;
+        this.box = box;
+
+        // Handle empty ResourceRef objects by converting to empty box references
+        if (address == null && asset == null && app == null &&
+            holding == null && locals == null && box == null) {
+            this.box = new BoxRef(0L, new byte[0]);
+        }
     }
 
     /**
-     * Create a ResourceRef for an account address. The zero (empty) address is
-     * canonically the fully-empty reference.
+     * Create a ResourceRef for an account address. The zero (empty) address
+     * encodes as the empty reference.
      */
     public static ResourceRef forAddress(Address address) {
         ResourceRef ref = new ResourceRef();
-        if (address != null && !address.equals(ZERO_ADDRESS)) {
-            ref.address = address;
-        }
+        ref.address = address;
         return ref;
     }
 
     /**
-     * Create a ResourceRef for an asset. An asset id of 0 is canonically the
-     * fully-empty reference.
+     * Create a ResourceRef for an asset. An asset id of 0 encodes as the
+     * empty reference.
      */
     public static ResourceRef forAsset(long assetId) {
         ResourceRef ref = new ResourceRef();
-        if (assetId != 0) {
-            ref.asset = assetId;
-        }
+        ref.asset = assetId;
         return ref;
     }
 
     /**
-     * Create a ResourceRef for an application. An app id of 0 is canonically the
-     * fully-empty reference.
+     * Create a ResourceRef for an application. An app id of 0 encodes as the
+     * empty reference.
      */
     public static ResourceRef forApp(long appId) {
         ResourceRef ref = new ResourceRef();
-        if (appId != 0) {
-            ref.app = appId;
-        }
+        ref.app = appId;
         return ref;
     }
 
@@ -109,10 +111,7 @@ public class ResourceRef {
      */
     public static ResourceRef forHolding(HoldingRef holdingRef) {
         ResourceRef ref = new ResourceRef();
-        // An all-zero holding is canonically the fully-empty reference
-        if (holdingRef != null && !(holdingRef.addressIndex == 0 && holdingRef.assetIndex == 0)) {
-            ref.holding = holdingRef;
-        }
+        ref.holding = holdingRef;
         return ref;
     }
 
@@ -121,10 +120,7 @@ public class ResourceRef {
      */
     public static ResourceRef forLocals(LocalsRef localsRef) {
         ResourceRef ref = new ResourceRef();
-        // An all-zero locals reference is canonically the fully-empty reference
-        if (localsRef != null && !(localsRef.addressIndex == 0 && localsRef.appIndex == 0)) {
-            ref.locals = localsRef;
-        }
+        ref.locals = localsRef;
         return ref;
     }
 
@@ -133,10 +129,7 @@ public class ResourceRef {
      */
     public static ResourceRef forBox(BoxRef boxRef) {
         ResourceRef ref = new ResourceRef();
-        // A zero-index box with an empty name is canonically the fully-empty reference
-        if (boxRef != null && !(boxRef.index == 0 && boxRef.name == null)) {
-            ref.box = boxRef;
-        }
+        ref.box = boxRef;
         return ref;
     }
 
@@ -145,16 +138,17 @@ public class ResourceRef {
      * bump without naming a resource.
      */
     public static ResourceRef forEmpty() {
-        return new ResourceRef();
+        return forBox(new BoxRef(0L, new byte[0]));
     }
 
     /**
-     * Check if this ResourceRef is empty (no resource type is set).
+     * Check if this ResourceRef is empty: no resource type is set to a non-zero
+     * value, so it encodes as an empty map.
      */
     @JsonIgnore
     public boolean isEmpty() {
-        return address == null && asset == null && app == null && 
-               holding == null && locals == null && box == null;
+        return isZero(address) && isZero(asset) && isZero(app) &&
+               isZero(holding) && isZero(locals) && isZero(box);
     }
 
     /**
@@ -182,17 +176,17 @@ public class ResourceRef {
         if (this == o) return true;
         if (o == null || getClass() != o.getClass()) return false;
         ResourceRef that = (ResourceRef) o;
-        return Objects.equals(address, that.address) &&
-               Objects.equals(asset, that.asset) &&
-               Objects.equals(app, that.app) &&
-               Objects.equals(holding, that.holding) &&
-               Objects.equals(locals, that.locals) &&
-               Objects.equals(box, that.box);
+        return sameValue(address, that.address) &&
+               sameValue(asset, that.asset) &&
+               sameValue(app, that.app) &&
+               sameValue(holding, that.holding) &&
+               sameValue(locals, that.locals) &&
+               sameValue(box, that.box);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(address, asset, app, holding, locals, box);
+        return hash(address, asset, app, holding, locals, box);
     }
 
     @Override
@@ -207,17 +201,67 @@ public class ResourceRef {
                 '}';
     }
 
+    /** Whether the canonical encoding omits this field value. */
+    private static boolean isZero(Object value) {
+        if (value == null) return true;
+        if (value instanceof Long) return (Long) value == 0;
+        if (value instanceof byte[]) return ((byte[]) value).length == 0;
+        if (value instanceof Address) return value.equals(ZERO_ADDRESS);
+        if (value instanceof HoldingRef) {
+            HoldingRef ref = (HoldingRef) value;
+            return isZero(ref.addressIndex) && isZero(ref.assetIndex);
+        }
+        if (value instanceof LocalsRef) {
+            LocalsRef ref = (LocalsRef) value;
+            return isZero(ref.addressIndex) && isZero(ref.appIndex);
+        }
+        if (value instanceof BoxRef) {
+            BoxRef ref = (BoxRef) value;
+            return isZero(ref.index) && isZero(ref.name);
+        }
+        return false;
+    }
+
+    /** Equality of field values, where null and zero are the same. */
+    private static boolean sameValue(Object a, Object b) {
+        return isZero(a) ? isZero(b) : a.equals(b);
+    }
+
+    /** Hash of field values, consistent with sameValue. */
+    private static int hash(Object... values) {
+        int result = 1;
+        for (Object value : values) {
+            result = 31 * result + (isZero(value) ? 0 : value.hashCode());
+        }
+        return result;
+    }
+
+    /**
+     * Jackson inclusion filter: a property is omitted when the filter equals its value.
+     */
+    static class ZeroFilter {
+        @Override
+        public boolean equals(Object value) {
+            return isZero(value);
+        }
+
+        @Override
+        public int hashCode() {
+            return 0;
+        }
+    }
+
     /**
      * HoldingRef represents a reference to an asset holding of an account.
      * Both fields are indices into the Access array, matching the Go implementation.
      */
-    @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+    @JsonInclude(value = JsonInclude.Include.CUSTOM, valueFilter = ZeroFilter.class)
     public static class HoldingRef {
         @JsonProperty("d")
-        public long addressIndex;  // Index into Access array (0 = sender)
+        public Long addressIndex;  // Index into Access array (0 = sender)
 
         @JsonProperty("s")
-        public long assetIndex;    // Index into Access array
+        public Long assetIndex;    // Index into Access array
 
         public HoldingRef() {}
 
@@ -225,8 +269,8 @@ public class ResourceRef {
         public HoldingRef(
                 @JsonProperty("d") Long addressIndex,
                 @JsonProperty("s") Long assetIndex) {
-            this.addressIndex = addressIndex == null ? 0 : addressIndex;
-            this.assetIndex = assetIndex == null ? 0 : assetIndex;
+            this.addressIndex = addressIndex == null ? 0L : addressIndex;
+            this.assetIndex = assetIndex == null ? 0L : assetIndex;
         }
 
         public HoldingRef(long addressIndex, long assetIndex) {
@@ -239,12 +283,12 @@ public class ResourceRef {
             if (this == o) return true;
             if (o == null || getClass() != o.getClass()) return false;
             HoldingRef that = (HoldingRef) o;
-            return addressIndex == that.addressIndex && assetIndex == that.assetIndex;
+            return sameValue(addressIndex, that.addressIndex) && sameValue(assetIndex, that.assetIndex);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(addressIndex, assetIndex);
+            return hash(addressIndex, assetIndex);
         }
 
         @Override
@@ -260,13 +304,13 @@ public class ResourceRef {
      * LocalsRef represents a reference to the local state of an account for an application.
      * Both fields are indices into the Access array, matching the Go implementation.
      */
-    @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+    @JsonInclude(value = JsonInclude.Include.CUSTOM, valueFilter = ZeroFilter.class)
     public static class LocalsRef {
         @JsonProperty("d")
-        public long addressIndex;  // Index into Access array (0 = sender)
+        public Long addressIndex;  // Index into Access array (0 = sender)
 
         @JsonProperty("p")
-        public long appIndex;      // Index into Access array (0 = current app)
+        public Long appIndex;      // Index into Access array (0 = current app)
 
         public LocalsRef() {}
 
@@ -274,8 +318,8 @@ public class ResourceRef {
         public LocalsRef(
                 @JsonProperty("d") Long addressIndex,
                 @JsonProperty("p") Long appIndex) {
-            this.addressIndex = addressIndex == null ? 0 : addressIndex;
-            this.appIndex = appIndex == null ? 0 : appIndex;
+            this.addressIndex = addressIndex == null ? 0L : addressIndex;
+            this.appIndex = appIndex == null ? 0L : appIndex;
         }
 
         public LocalsRef(long addressIndex, long appIndex) {
@@ -288,12 +332,12 @@ public class ResourceRef {
             if (this == o) return true;
             if (o == null || getClass() != o.getClass()) return false;
             LocalsRef that = (LocalsRef) o;
-            return addressIndex == that.addressIndex && appIndex == that.appIndex;
+            return sameValue(addressIndex, that.addressIndex) && sameValue(appIndex, that.appIndex);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(addressIndex, appIndex);
+            return hash(addressIndex, appIndex);
         }
 
         @Override
@@ -309,12 +353,11 @@ public class ResourceRef {
      * BoxRef represents a reference to a box of an application.
      * The index field references the application in the Access array.
      */
-    @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+    @JsonInclude(value = JsonInclude.Include.CUSTOM, valueFilter = ZeroFilter.class)
     public static class BoxRef {
         @JsonProperty("i")
-        public long index;        // Index into Access array (0 = current app)
+        public Long index;        // Index into Access array (0 = current app)
 
-        // Stored as null when empty so the canonical encoding omits it
         @JsonProperty("n")
         public byte[] name;
 
@@ -324,13 +367,13 @@ public class ResourceRef {
         public BoxRef(
                 @JsonProperty("i") Long index,
                 @JsonProperty("n") byte[] name) {
-            this.index = index == null ? 0 : index;
-            this.name = name == null || name.length == 0 ? null : Arrays.copyOf(name, name.length);
+            this.index = index == null ? 0L : index;
+            this.name = name == null ? new byte[0] : Arrays.copyOf(name, name.length);
         }
 
         public BoxRef(long index, byte[] name) {
             this.index = index;
-            this.name = name == null || name.length == 0 ? null : Arrays.copyOf(name, name.length);
+            this.name = name == null ? new byte[0] : Arrays.copyOf(name, name.length);
         }
 
         @JsonIgnore
@@ -343,14 +386,12 @@ public class ResourceRef {
             if (this == o) return true;
             if (o == null || getClass() != o.getClass()) return false;
             BoxRef boxRef = (BoxRef) o;
-            return index == boxRef.index && Arrays.equals(name, boxRef.name);
+            return sameValue(index, boxRef.index) && Arrays.equals(getName(), boxRef.getName());
         }
 
         @Override
         public int hashCode() {
-            int result = Objects.hash(index);
-            result = 31 * result + Arrays.hashCode(name);
-            return result;
+            return 31 * hash(index) + Arrays.hashCode(getName());
         }
 
         @Override

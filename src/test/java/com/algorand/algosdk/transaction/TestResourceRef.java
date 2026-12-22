@@ -92,7 +92,7 @@ public class TestResourceRef {
     }
 
     @Test
-    public void testAllZeroCompoundRefsCollapseToEmpty() {
+    public void testAllZeroCompoundRefsAreEmpty() {
         // An all-zero holding/locals or a zero-index empty-name box is
         // canonically the fully-empty reference
         assertTrue(ResourceRef.forLocals(new ResourceRef.LocalsRef(0L, 0L)).isEmpty());
@@ -139,9 +139,9 @@ public class TestResourceRef {
     }
 
     @Test
-    public void testEmptyResourceRefViaJsonCreatorStaysEmpty() {
-        // Empty ResourceRef via JsonCreator (deserialization) stays empty so it
-        // re-encodes canonically as an empty map
+    public void testEmptyResourceRefViaJsonCreatorBecomesEmptyBoxRef() {
+        // Empty ResourceRef via JsonCreator (deserialization) converts to an empty
+        // box reference, which is still empty and re-encodes as an empty map
         ResourceRef ref = new ResourceRef(null, null, null, null, null, null);
 
         assertNull(ref.address);
@@ -149,13 +149,15 @@ public class TestResourceRef {
         assertNull(ref.app);
         assertNull(ref.holding);
         assertNull(ref.locals);
-        assertNull(ref.box);
+        assertNotNull(ref.box);
+        assertEquals(Long.valueOf(0L), ref.box.index);
+        assertArrayEquals(new byte[0], ref.box.name);
         assertTrue(ref.isEmpty());
         assertDoesNotThrow(ref::validate);
     }
 
     @Test
-    public void testConstructorNormalizesZeroValuesToAbsent() throws Exception {
+    public void testConstructorZeroValuesEncodeAsAbsent() throws Exception {
         // The canonical encoding omits zero values, so each of these is the
         // empty reference and must encode as an empty map (0x80)
         ResourceRef[] refs = {
@@ -266,8 +268,7 @@ public class TestResourceRef {
         ResourceRef.BoxRef box = new ResourceRef.BoxRef(102L, null);
 
         assertEquals(102L, box.index);
-        // Empty names are stored as null so the canonical encoding omits them
-        assertNull(box.name);
+        assertArrayEquals(new byte[0], box.name);
         assertArrayEquals(new byte[0], box.getName());
     }
 
@@ -346,6 +347,70 @@ public class TestResourceRef {
         // Non-zero standalone values still encode
         assertEquals("81a17007", hex(Encoder.encodeToMsgPack(ResourceRef.forApp(7L))));
         assertEquals("81a17307", hex(Encoder.encodeToMsgPack(ResourceRef.forAsset(7L))));
+    }
+
+    @Test
+    public void testPublicFieldTypes() throws Exception {
+        // Changing a public field's type breaks code compiled against released versions
+        assertEquals(Long.class, ResourceRef.class.getField("asset").getType());
+        assertEquals(Long.class, ResourceRef.class.getField("app").getType());
+        assertEquals(Long.class, ResourceRef.HoldingRef.class.getField("addressIndex").getType());
+        assertEquals(Long.class, ResourceRef.HoldingRef.class.getField("assetIndex").getType());
+        assertEquals(Long.class, ResourceRef.LocalsRef.class.getField("addressIndex").getType());
+        assertEquals(Long.class, ResourceRef.LocalsRef.class.getField("appIndex").getType());
+        assertEquals(Long.class, ResourceRef.BoxRef.class.getField("index").getType());
+        assertEquals(byte[].class, ResourceRef.BoxRef.class.getField("name").getType());
+    }
+
+    @Test
+    public void testFactoriesKeepZeroValues() {
+        // Zero values are only omitted from the encoding, readers still see them
+        assertEquals(new Address(), ResourceRef.forAddress(new Address()).address);
+        assertEquals(Long.valueOf(0L), ResourceRef.forAsset(0L).asset);
+        assertEquals(Long.valueOf(0L), ResourceRef.forApp(0L).app);
+        assertEquals(Long.valueOf(0L), ResourceRef.forHolding(new ResourceRef.HoldingRef(0L, 0L)).holding.assetIndex);
+        assertEquals(Long.valueOf(0L), ResourceRef.forLocals(new ResourceRef.LocalsRef(0L, 0L)).locals.appIndex);
+        assertArrayEquals(new byte[0], ResourceRef.forBox(new ResourceRef.BoxRef(0L, null)).box.name);
+    }
+
+    @Test
+    public void testZeroValuesRoundTrip() throws Exception {
+        ResourceRef[] refs = {
+                ResourceRef.forEmpty(),
+                ResourceRef.forHolding(new ResourceRef.HoldingRef(0L, 1L)),
+                ResourceRef.forLocals(new ResourceRef.LocalsRef(1L, 0L)),
+                ResourceRef.forLocals(new ResourceRef.LocalsRef(0L, 1L)),
+                ResourceRef.forBox(new ResourceRef.BoxRef(0L, "n".getBytes())),
+                ResourceRef.forBox(new ResourceRef.BoxRef(3L, new byte[0])),
+        };
+        String[] json = {"{}", "{\"h\":{\"s\":1}}", "{\"l\":{\"d\":1}}", "{\"l\":{\"p\":1}}",
+                "{\"b\":{\"n\":\"bg==\"}}", "{\"b\":{\"i\":3}}"};
+        for (int i = 0; i < refs.length; i++) {
+            assertEquals(json[i], Encoder.encodeToJson(refs[i]));
+            for (ResourceRef decoded : new ResourceRef[]{
+                    Encoder.decodeFromJson(json[i], ResourceRef.class),
+                    Encoder.decodeFromMsgPack(Encoder.encodeToMsgPack(refs[i]), ResourceRef.class)}) {
+                assertEquals(refs[i], decoded);
+                assertEquals(refs[i].hashCode(), decoded.hashCode());
+                // Same field values too: 0 and an empty array, not null
+                assertEquals(refs[i].toString(), decoded.toString());
+            }
+        }
+    }
+
+    @Test
+    public void testUnsetFieldsOfDefaultConstructedRefs() throws Exception {
+        // The no-arg constructors leave fields null, which means the same as zero
+        ResourceRef.HoldingRef holding = new ResourceRef.HoldingRef();
+        holding.assetIndex = 1L;
+        assertEquals(new ResourceRef.HoldingRef(0L, 1L), holding);
+        assertEquals(new ResourceRef.HoldingRef(0L, 1L).hashCode(), holding.hashCode());
+        assertEquals("81a16881a17301", hex(Encoder.encodeToMsgPack(ResourceRef.forHolding(holding))));
+
+        assertEquals(new ResourceRef.LocalsRef(0L, 0L), new ResourceRef.LocalsRef());
+        assertEquals(new ResourceRef.BoxRef(0L, new byte[0]), new ResourceRef.BoxRef());
+        assertEquals(new ResourceRef.BoxRef(0L, new byte[0]).hashCode(), new ResourceRef.BoxRef().hashCode());
+        assertEquals("80", hex(Encoder.encodeToMsgPack(ResourceRef.forBox(new ResourceRef.BoxRef()))));
     }
 
     @Test

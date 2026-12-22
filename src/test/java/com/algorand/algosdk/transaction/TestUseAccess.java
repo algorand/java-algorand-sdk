@@ -10,6 +10,7 @@ import java.math.BigInteger;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -453,5 +454,38 @@ public class TestUseAccess {
         assertNotNull(txn.access.get(0).box);
         assertEquals(0L, txn.access.get(0).box.index);
         assertNull(txn.access.get(0).app);
+    }
+
+    @Test
+    public void testHoldingWithZeroAssetIsRejected() {
+        // An asset id of 0 elsewhere in the list does not make the holding valid
+        for (List<Long> assets : Arrays.asList(Collections.<Long>emptyList(), Collections.singletonList(0L))) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () ->
+                    ApplicationCallTransactionBuilder.Builder()
+                            .sender(new Address(SENDER_ADDR))
+                            .applicationId(1001L)
+                            .useAccess(true)
+                            .foreignAssets(assets)
+                            .holdings(Collections.singletonList(
+                                    new ApplicationBaseTransactionBuilder.HoldingReference(new Address(ACCOUNT_ADDR), 0L)))
+                            .firstValid(BigInteger.valueOf(1000))
+                            .lastValid(BigInteger.valueOf(2000))
+                            .genesisHash(Encoder.decodeFromBase64("SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI="))
+                            .build());
+            assertTrue(e.getMessage().contains("non-zero asset id"));
+        }
+    }
+
+    @Test
+    public void testRepeatedZeroIdsStaySeparateEmptyRefs() throws Exception {
+        // Each standalone zero id is an intentional empty reference (a box I/O quota bump)
+        List<ResourceRef> access = AccessConverter.convertToResourceRefs(Arrays.asList(
+                AppResourceRef.forAsset(0L), AppResourceRef.forAsset(0L),
+                AppResourceRef.forApp(0L), AppResourceRef.forApp(0L),
+                AppResourceRef.forEmpty()), new Address(SENDER_ADDR), 1001L);
+
+        // [{}, {}, {}, {}, {}]
+        assertArrayEquals(new byte[]{(byte) 0x95, (byte) 0x80, (byte) 0x80, (byte) 0x80, (byte) 0x80, (byte) 0x80},
+                Encoder.encodeToMsgPack(access));
     }
 }

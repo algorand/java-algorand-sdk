@@ -167,7 +167,7 @@ public abstract class ApplicationBaseTransactionBuilder<T extends ApplicationBas
      *
      * Argument bytes beyond the network's fee-free allowance (currently 2048 in total across all arguments) incur a
      * per-byte fee surcharge enforced by the node, which fee-per-byte pricing may underpay - use simulate to determine
-     * the required fee.
+     * the required fee. Since consensus v42, the total across all arguments can be at most 16384 bytes.
      */
     public T args(List<byte[]> args) {
         this.applicationArgs = args;
@@ -179,7 +179,7 @@ public abstract class ApplicationBaseTransactionBuilder<T extends ApplicationBas
      *
      * Argument bytes beyond the network's fee-free allowance (currently 2048 in total across all arguments) incur a
      * per-byte fee surcharge enforced by the node, which fee-per-byte pricing may underpay - use simulate to determine
-     * the required fee.
+     * the required fee. Since consensus v42, the total across all arguments can be at most 16384 bytes.
      *
      * @param args List of Base64 encoded strings.
      */

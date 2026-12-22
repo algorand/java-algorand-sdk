@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.math.BigInteger;
 
 import static com.algorand.algosdk.unit.utils.TestingUtils.verifyResponse;
+import static org.assertj.core.api.Assertions.assertThat;
 
 public class AlgodResponses {
     AlgodClient client;
@@ -140,6 +141,13 @@ public class AlgodResponses {
     @Then("the parsed Get Block response should have heartbeat address {string}")
     public void the_parsed_Get_Block_response_should_have_heartbeat_address(String string) throws IOException {
         verifyResponse(blockResponse, shared.bodyFile);
+    }
+
+    @Then("the parsed Get Block response should have load {int} and congestion tax {int} in millionths")
+    public void the_parsed_Get_Block_response_should_have_load_and_congestion_tax(Integer load, Integer congestionTax) throws IOException {
+        verifyResponse(blockResponse, shared.bodyFile);
+        assertThat(blockResponse.body().block.get("ld")).isEqualTo(load);
+        assertThat(blockResponse.body().block.get("ct")).isEqualTo(congestionTax);
     }
 
     @Then("the parsed Suggested Transaction Parameters response should have first round valid of {int}")

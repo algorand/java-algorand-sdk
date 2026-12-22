@@ -27,6 +27,7 @@ public class AccessConverter {
      * @param sender Transaction sender (unused; kept for API stability)
      * @param currentAppId Current application ID (used for index 0 app references)
      * @return List of index-based ResourceRef for serialization
+     * @throws IllegalArgumentException if a holding reference has an asset id of 0
      */
     public static List<ResourceRef> convertToResourceRefs(
             List<AppResourceRef> appRefs, 
@@ -54,12 +55,14 @@ public class AccessConverter {
                 }
             } else if (appRef instanceof AppResourceRef.AssetRef) {
                 AppResourceRef.AssetRef assetRef = (AppResourceRef.AssetRef) appRef;
-                if (!containsAsset(result, assetRef.getAssetId())) {
+                // An asset id of 0 encodes as an empty reference, so it is never a duplicate
+                if (assetRef.getAssetId() == 0 || !containsAsset(result, assetRef.getAssetId())) {
                     result.add(ResourceRef.forAsset(assetRef.getAssetId()));
                 }
             } else if (appRef instanceof AppResourceRef.AppRef) {
                 AppResourceRef.AppRef appRefInner = (AppResourceRef.AppRef) appRef;
-                if (!containsApp(result, appRefInner.getAppId())) {
+                // An app id of 0 encodes as an empty reference, so it is never a duplicate
+                if (appRefInner.getAppId() == 0 || !containsApp(result, appRefInner.getAppId())) {
                     result.add(ResourceRef.forApp(appRefInner.getAppId()));
                 }
             }
@@ -154,9 +157,14 @@ public class AccessConverter {
     }
     
     /**
-     * Find or add an asset to the resource list and return its index.
+     * Find or add the asset of a holding to the resource list and return its index.
+     * Unlike addresses and apps, assets have no index 0 shorthand.
      */
     private static long findOrAddAssetIndex(long assetId, List<ResourceRef> resources) {
+        if (assetId == 0) {
+            throw new IllegalArgumentException("A holding reference requires a non-zero asset id");
+        }
+
         // Look for existing asset in the list
         for (int i = 0; i < resources.size(); i++) {
             ResourceRef ref = resources.get(i);
