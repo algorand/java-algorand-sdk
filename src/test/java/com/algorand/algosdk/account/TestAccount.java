@@ -380,6 +380,49 @@ public class TestAccount {
     }
 
     @Test
+    public void testMergeMultisigToleratesNullAuthAddr() throws Exception {
+        Account one = new Account();
+        Account two = new Account();
+        MultisigAddress msig = makeMsig(one, two);
+        Address sender = msig.toAddress();
+
+        SignedTransaction plainOne = makeMsigPartial(msig, sender, one);
+        SignedTransaction plainTwo = makeMsigPartial(msig, sender, two);
+        byte[] expected = Encoder.encodeToMsgPack(Account.mergeMultisigTransactions(plainOne, plainTwo));
+
+        // A null authAddr means "not rekeyed", like the empty address
+        SignedTransaction nullOne = makeMsigPartial(msig, sender, one);
+        nullOne.authAddr = null;
+        SignedTransaction nullTwo = makeMsigPartial(msig, sender, two);
+        nullTwo.authAddr = null;
+
+        SignedTransaction[][] pairs = {
+                {nullOne, plainTwo},
+                {plainOne, nullTwo},
+                {nullOne, nullTwo},
+                {nullOne, decodeWithSgnr(plainTwo, sender)},
+                {decodeWithSgnr(plainOne, sender), nullTwo},
+        };
+        for (SignedTransaction[] pair : pairs) {
+            SignedTransaction merged = Account.mergeMultisigTransactions(pair);
+            assertThat(merged.authAddr).isEqualTo(new Address());
+            assertThat(merged.mSig.verify(merged.tx.bytesToSign())).isTrue();
+            assertThat(Encoder.encodeToMsgPack(merged)).isEqualTo(expected);
+        }
+
+        // A null authAddr still mismatches a distinct rekeyed auth address
+        Address rekeyed = new Account().getAddress();
+        SignedTransaction rekeyedOne = makeMsigPartial(msig, rekeyed, one);
+        SignedTransaction nullRekeyedTwo = makeMsigPartial(msig, rekeyed, two);
+        nullRekeyedTwo.authAddr = null;
+        for (SignedTransaction[] pair : new SignedTransaction[][]{{rekeyedOne, nullRekeyedTwo}, {nullRekeyedTwo, rekeyedOne}}) {
+            assertThatThrownBy(() -> Account.mergeMultisigTransactions(pair))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("auth addr do not match");
+        }
+    }
+
+    @Test
     public void testMergeMultisigRejectsAuthAddrMismatch() throws Exception {
         Account one = new Account();
         Account two = new Account();

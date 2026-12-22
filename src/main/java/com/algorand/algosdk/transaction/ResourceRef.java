@@ -238,8 +238,11 @@ public class ResourceRef {
 
     /**
      * Jackson inclusion filter: a property is omitted when the filter equals its value.
+     * Public so restrictive mapper settings can still instantiate it.
      */
-    static class ZeroFilter {
+    public static class ZeroFilter {
+        public ZeroFilter() {}
+
         @Override
         public boolean equals(Object value) {
             return isZero(value);

@@ -26,8 +26,9 @@ public class AccessConverter {
      * The result is ordered by pass, not by input order: standalone address,
      * asset and app references are collected in a first pass (preserving their
      * relative input order), then holdings, locals, boxes and empty references in
-     * a second pass, matching the builder category order. Returned indices refer
-     * to positions in the resulting list.
+     * a second pass, matching the builder category order. Returned indices are
+     * 1-based positions in the resulting list (1 is the first element), while 0
+     * means the sender or the current app.
      *
      * @param appRefs High-level resource references
      * @param sender Transaction sender (unused; kept for API stability)

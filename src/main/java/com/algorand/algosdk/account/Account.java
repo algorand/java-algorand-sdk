@@ -411,15 +411,21 @@ public class Account {
     }
 
     /**
-     * Compare auth addresses, treating one equal to the transaction sender the same as an absent one.
+     * Compare auth addresses, treating null, the empty address and an address equal to the transaction sender as
+     * absent.
      */
     private static boolean authAddrsMatch(SignedTransaction a, SignedTransaction b) {
-        if (a.authAddr.equals(b.authAddr)) return true;
+        if (authAddrOrEmpty(a).equals(authAddrOrEmpty(b))) return true;
         return a.tx.sender.equals(b.tx.sender) && !isRekeyed(a) && !isRekeyed(b);
     }
 
     private static boolean isRekeyed(SignedTransaction stx) {
-        return !stx.authAddr.equals(new Address()) && !stx.authAddr.equals(stx.tx.sender);
+        Address authAddr = authAddrOrEmpty(stx);
+        return !authAddr.equals(new Address()) && !authAddr.equals(stx.tx.sender);
+    }
+
+    private static Address authAddrOrEmpty(SignedTransaction stx) {
+        return stx.authAddr == null ? new Address() : stx.authAddr;
     }
 
     /**
