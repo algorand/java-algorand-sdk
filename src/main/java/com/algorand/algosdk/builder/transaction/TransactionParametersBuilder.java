@@ -91,9 +91,10 @@ public abstract class TransactionParametersBuilder<T extends TransactionParamete
      *
      * This may underpay: the node adds a per-byte surcharge for notes, application arguments, application programs and
      * logic signature programs beyond their fee-free allowances (for logic signature programs, currently 1000 bytes per
-     * transaction, pooled across the group), and the size estimate does not include a logic signature. In those cases
-     * use simulate to determine the required fee, and set it with flatFee. Logic signature arguments have a separate
-     * pool of the same size, but a group that exceeds it is rejected whatever the fee.
+     * transaction, pooled across the group), and the size estimate does not include a logic signature or a group ID
+     * assigned later. In those cases use simulate to determine the required fee, and set it with flatFee. Logic
+     * signature arguments have a separate pool of the same size, but a group that exceeds it is rejected whatever the
+     * fee.
      * @param fee The fee per byte.
      * @return This builder.
      */
@@ -108,9 +109,10 @@ public abstract class TransactionParametersBuilder<T extends TransactionParamete
      *
      * This may underpay: the node adds a per-byte surcharge for notes, application arguments, application programs and
      * logic signature programs beyond their fee-free allowances (for logic signature programs, currently 1000 bytes per
-     * transaction, pooled across the group), and the size estimate does not include a logic signature. In those cases
-     * use simulate to determine the required fee, and set it with flatFee. Logic signature arguments have a separate
-     * pool of the same size, but a group that exceeds it is rejected whatever the fee.
+     * transaction, pooled across the group), and the size estimate does not include a logic signature or a group ID
+     * assigned later. In those cases use simulate to determine the required fee, and set it with flatFee. Logic
+     * signature arguments have a separate pool of the same size, but a group that exceeds it is rejected whatever the
+     * fee.
      * @param fee The fee per byte.
      * @return This builder.
      */
@@ -126,9 +128,10 @@ public abstract class TransactionParametersBuilder<T extends TransactionParamete
      *
      * This may underpay: the node adds a per-byte surcharge for notes, application arguments, application programs and
      * logic signature programs beyond their fee-free allowances (for logic signature programs, currently 1000 bytes per
-     * transaction, pooled across the group), and the size estimate does not include a logic signature. In those cases
-     * use simulate to determine the required fee, and set it with flatFee. Logic signature arguments have a separate
-     * pool of the same size, but a group that exceeds it is rejected whatever the fee.
+     * transaction, pooled across the group), and the size estimate does not include a logic signature or a group ID
+     * assigned later. In those cases use simulate to determine the required fee, and set it with flatFee. Logic
+     * signature arguments have a separate pool of the same size, but a group that exceeds it is rejected whatever the
+     * fee.
      * @param fee The fee per byte.
      * @return This builder.
      */

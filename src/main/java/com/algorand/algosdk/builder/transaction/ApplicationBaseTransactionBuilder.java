@@ -168,6 +168,7 @@ public abstract class ApplicationBaseTransactionBuilder<T extends ApplicationBas
      * Argument bytes beyond the network's fee-free allowance (currently 2048 in total across all arguments) incur a
      * per-byte fee surcharge enforced by the node, which fee-per-byte pricing may underpay - use simulate to determine
      * the required fee. Since consensus v42, the total across all arguments can be at most 16384 bytes.
+     * Each individual argument can be at most 4096 bytes.
      */
     public T args(List<byte[]> args) {
         this.applicationArgs = args;
@@ -180,6 +181,7 @@ public abstract class ApplicationBaseTransactionBuilder<T extends ApplicationBas
      * Argument bytes beyond the network's fee-free allowance (currently 2048 in total across all arguments) incur a
      * per-byte fee surcharge enforced by the node, which fee-per-byte pricing may underpay - use simulate to determine
      * the required fee. Since consensus v42, the total across all arguments can be at most 16384 bytes.
+     * Each individual argument can be at most 4096 bytes.
      *
      * @param args List of Base64 encoded strings.
      */
@@ -276,17 +278,33 @@ public abstract class ApplicationBaseTransactionBuilder<T extends ApplicationBas
      * - All foreign references (accounts, foreignApps, foreignAssets, boxReferences) are translated
      *   into a unified access field instead of using separate legacy fields
      * - You can still use the same methods (accounts(), foreignApps(), etc.) - they will be translated
-     * - Advanced features (holdings(), locals()) are also available
+     * - Advanced features (holdings(), locals(), emptyRefs()) are also available
      * - Compatible with networks that support the access field consensus upgrade
      *
      * When useAccess=false (default):
      * - Uses legacy separate fields (accounts, foreignApps, foreignAssets, boxReferences)
      * - No translation occurs - references are placed directly in their respective fields
      * - Maintains backward compatibility with pre-consensus upgrade networks
-     * - Advanced features (holdings(), locals()) are not allowed
+     * - Advanced features (holdings(), locals(), emptyRefs()) are not allowed
      *
      * This design allows easy migration - just add .useAccess(true) to enable access field mode
      * while keeping your existing foreign reference method calls.
+     *
+     * The access list is ordered by category, regardless of the order in which the builder methods are called:
+     * accounts, foreignAssets, foreignApps, holdings, locals, boxReferences, then emptyRefs. Within a category the
+     * supplied order is kept. An account, asset or app that is only named by a holding, locals or box reference is
+     * inserted immediately before the first reference that needs it (the address before the asset or app).
+     * The app being called is not inserted, because references can name it without a list entry.
+     *
+     * Duplicate accounts, assets and apps are dropped, keeping the first occurrence, and null or zero (empty) addresses
+     * in accounts are omitted because they mean the sender. Repeated holdings, locals, box and empty references are
+     * kept, as are asset and app ids of 0, which encode as empty references.
+     *
+     * Positions in the access list may therefore not match the order in which references were supplied. This matters
+     * for contracts or application arguments that index into the list. The order also differs from earlier SDK
+     * versions, which placed foreignApps before foreignAssets and boxReferences before holdings and locals, and did not
+     * drop duplicates. Earlier versions also collapsed an explicit address equal to the sender in a holding or locals
+     * reference to index 0, while it is now listed and uses a slot. Pass null or the zero address to save the slot.
      *
      * @param useAccess true to translate references to access field, false to use legacy fields
      * @return this builder instance

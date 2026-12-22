@@ -240,8 +240,9 @@ public class Account {
      *
      * This may underpay: the node adds a per-byte surcharge for notes, application arguments, application programs and
      * logic signature programs beyond their fee-free allowances, and the size estimate assumes a single ed25519
-     * signature, see {@link #estimatedEncodedSize(Transaction)}. In those cases use simulate to determine the required
-     * fee, and set it on the transaction instead of calling this method, for example with
+     * signature and does not include a group ID assigned later, see {@link #estimatedEncodedSize(Transaction)}. In those
+     * cases use simulate to determine the required fee, and set it on the transaction instead of calling this method, for
+     * example with
      * {@link com.algorand.algosdk.builder.transaction.TransactionParametersBuilder#flatFee(BigInteger)}.
      * @param tx transaction to populate fee field
      * @param suggestedFeePerByte suggestedFee given by network
@@ -267,6 +268,7 @@ public class Account {
      * This function is useful for calculating the fee from suggested fee per byte.
      *
      * The estimate assumes a single ed25519 signature, so it does not cover the size of a multisig or logic signature.
+     * It also does not include a group ID that is assigned later.
      * A fee calculated from it may underpay, see {@link #setFeeByFeePerByte(Transaction, BigInteger)}.
      * @return an estimated byte size for the transaction.
      */
