@@ -362,6 +362,24 @@ public class TestAccount {
     }
 
     @Test
+    public void testMergeMultisigToleratesNullFields() throws Exception {
+        Account one = new Account();
+        Account two = new Account();
+        MultisigAddress msig = makeMsig(one, two);
+        SignedTransaction first = makeMsigPartial(msig, msig.toAddress(), one);
+        SignedTransaction second = makeMsigPartial(msig, msig.toAddress(), two);
+        first.sig = null;
+        first.lSig = null;
+        first.transactionID = null;
+
+        SignedTransaction merged = Account.mergeMultisigTransactions(first, second);
+        assertThat(merged.sig).isNull();
+        assertThat(merged.lSig).isNull();
+        assertThat(merged.transactionID).isNull();
+        assertThat(merged.mSig.verify(merged.tx.bytesToSign())).isTrue();
+    }
+
+    @Test
     public void testMergeMultisigRejectsAuthAddrMismatch() throws Exception {
         Account one = new Account();
         Account two = new Account();

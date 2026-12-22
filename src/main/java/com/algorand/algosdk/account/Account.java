@@ -355,8 +355,12 @@ public class Account {
         for (MultisigSubsig subsig : first.mSig.subsigs) {
             subsigs.add(new MultisigSubsig(subsig.key, subsig.sig));
         }
-        SignedTransaction merged = new SignedTransaction(first.tx, first.sig,
-                new MultisigSignature(first.mSig.version, first.mSig.threshold, subsigs), first.lSig, first.transactionID);
+        SignedTransaction merged = new SignedTransaction(first.tx,
+                new MultisigSignature(first.mSig.version, first.mSig.threshold, subsigs), "");
+        // assign these directly: the public fields may have been set to null, which the constructors reject
+        merged.sig = first.sig;
+        merged.lSig = first.lSig;
+        merged.transactionID = first.transactionID;
         // the setter normalizes authAddr == sender to empty
         merged.authAddr(first.authAddr);
         for (SignedTransaction tx : txs) {
