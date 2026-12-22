@@ -155,6 +155,41 @@ public class TestResourceRef {
     }
 
     @Test
+    public void testConstructorNormalizesZeroValuesToAbsent() throws Exception {
+        // The canonical encoding omits zero values, so each of these is the
+        // empty reference and must encode as an empty map (0x80)
+        ResourceRef[] refs = {
+                new ResourceRef(new byte[32], null, null, null, null, null),
+                new ResourceRef(null, 0L, null, null, null, null),
+                new ResourceRef(null, null, 0L, null, null, null),
+                new ResourceRef(null, null, null, new ResourceRef.HoldingRef(0L, 0L), null, null),
+                new ResourceRef(null, null, null, null, new ResourceRef.LocalsRef(0L, 0L), null),
+                new ResourceRef(null, null, null, null, null, new ResourceRef.BoxRef(0L, new byte[0])),
+        };
+        for (int i = 0; i < refs.length; i++) {
+            assertTrue(refs[i].isEmpty(), "ref " + i);
+            assertEquals(ResourceRef.forEmpty(), refs[i], "ref " + i);
+            assertArrayEquals(new byte[]{(byte) 0x80}, Encoder.encodeToMsgPack(refs[i]), "ref " + i);
+        }
+    }
+
+    @Test
+    public void testConstructorKeepsNonZeroValues() throws Exception {
+        byte[] addr = new byte[32];
+        addr[31] = 1;
+        ResourceRef.HoldingRef holding = new ResourceRef.HoldingRef(0L, 1L);
+        ResourceRef.LocalsRef locals = new ResourceRef.LocalsRef(1L, 0L);
+        ResourceRef.BoxRef box = new ResourceRef.BoxRef(0L, new byte[]{1});
+
+        assertEquals(new Address(addr), new ResourceRef(addr, null, null, null, null, null).address);
+        assertEquals(5L, new ResourceRef(null, 5L, null, null, null, null).asset);
+        assertEquals(6L, new ResourceRef(null, null, 6L, null, null, null).app);
+        assertEquals(holding, new ResourceRef(null, null, null, holding, null, null).holding);
+        assertEquals(locals, new ResourceRef(null, null, null, null, locals, null).locals);
+        assertEquals(box, new ResourceRef(null, null, null, null, null, box).box);
+    }
+
+    @Test
     public void testEmptyResourceRefIsValid() {
         // An empty ResourceRef is meaningful: it requests a box I/O quota bump
         // without naming a resource

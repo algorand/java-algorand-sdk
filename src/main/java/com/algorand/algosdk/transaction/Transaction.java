@@ -644,8 +644,8 @@ public class Transaction implements Serializable {
                 Objects.equals(localStateSchema, that.localStateSchema) &&
                 Objects.equals(access, that.access) &&
                 Objects.equals(stateProofType, that.stateProofType) &&
-                Objects.equals(stateProof, that.stateProof) &&
-                Objects.equals(stateProofMessage, that.stateProofMessage);
+                deepValueEquals(stateProof, that.stateProof) &&
+                deepValueEquals(stateProofMessage, that.stateProofMessage);
     }
 
     // List<byte[]>.equals compares elements by reference; compare contents instead
@@ -656,6 +656,34 @@ public class Transaction implements Serializable {
             if (!Arrays.equals(a.get(i), b.get(i))) return false;
         }
         return true;
+    }
+
+    // State proof fields decode to untyped nested maps, lists and byte arrays. Map.equals and List.equals
+    // compare the byte arrays by reference; compare contents at every level instead
+    private static boolean deepValueEquals(Object a, Object b) {
+        if (a instanceof Map && b instanceof Map) {
+            Map<?, ?> mapA = (Map<?, ?>) a;
+            Map<?, ?> mapB = (Map<?, ?>) b;
+            if (mapA.size() != mapB.size()) return false;
+            for (Map.Entry<?, ?> entry : mapA.entrySet()) {
+                if (!mapB.containsKey(entry.getKey()) ||
+                        !deepValueEquals(entry.getValue(), mapB.get(entry.getKey()))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (a instanceof List && b instanceof List) {
+            List<?> listA = (List<?>) a;
+            List<?> listB = (List<?>) b;
+            if (listA.size() != listB.size()) return false;
+            Iterator<?> itB = listB.iterator();
+            for (Object value : listA) {
+                if (!deepValueEquals(value, itB.next())) return false;
+            }
+            return true;
+        }
+        return Objects.deepEquals(a, b);
     }
 
     /**

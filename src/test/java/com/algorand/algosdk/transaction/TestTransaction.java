@@ -3,11 +3,13 @@ package com.algorand.algosdk.transaction;
 import com.algorand.algosdk.account.Account;
 import com.algorand.algosdk.builder.transaction.ApplicationBaseTransactionBuilder.HoldingReference;
 import com.algorand.algosdk.crypto.*;
+import com.algorand.algosdk.logic.StateSchema;
 import com.algorand.algosdk.mnemonic.Mnemonic;
 import com.algorand.algosdk.unit.utils.TestingUtils;
 import com.algorand.algosdk.util.Encoder;
 import com.algorand.algosdk.util.TestUtil;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.bouncycastle.util.encoders.Hex;
 import org.junit.Assert;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -20,6 +22,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -970,51 +975,102 @@ public class TestTransaction {
                 Encoder.encodeToBase64(Encoder.encodeToMsgPack(a)), Transaction.class);
         assertThat(decoded).isEqualTo(a);
 
-        // Each previously-ignored field now participates in equality
-        Transaction c = build.get();
-        c.applicationArgs = Collections.singletonList("other".getBytes());
-        assertThat(c).isNotEqualTo(a);
+        // Each app-call, access and state proof field participates in equality on its own
+        Map<String, Consumer<Transaction>> changes = new LinkedHashMap<>();
+        changes.put("applicationArgs", t -> t.applicationArgs = Collections.singletonList("other".getBytes()));
+        changes.put("onCompletion", t -> t.onCompletion = Transaction.OnCompletion.OptInOC);
+        changes.put("approvalProgram", t -> t.approvalProgram = new TEALProgram(new byte[]{0x06}));
+        changes.put("clearStateProgram", t -> t.clearStateProgram = new TEALProgram(new byte[]{0x06}));
+        changes.put("accounts", t -> t.accounts = Arrays.asList(sender, sender));
+        changes.put("foreignApps", t -> t.foreignApps = Collections.singletonList(56L));
+        changes.put("foreignAssets", t -> t.foreignAssets = Collections.singletonList(57L));
+        changes.put("boxReferences", t -> t.boxReferences =
+                Collections.singletonList(new Transaction.BoxReference(0, "box".getBytes())));
+        changes.put("globalStateSchema", t -> t.globalStateSchema = new StateSchema(1, 0));
+        changes.put("localStateSchema", t -> t.localStateSchema = new StateSchema(0, 1));
+        changes.put("applicationId", t -> t.applicationId = 2002L);
+        changes.put("extraPages", t -> t.extraPages = 1L);
+        changes.put("rejectVersion", t -> t.rejectVersion = 1L);
+        changes.put("access", t -> t.access = Collections.singletonList(ResourceRef.forAsset(9L)));
+        changes.put("stateProofType", t -> t.stateProofType = 1);
+        changes.put("stateProof", t -> t.stateProof = Collections.singletonMap("w", 1));
+        changes.put("stateProofMessage", t -> t.stateProofMessage = Collections.singletonMap("f", 1));
 
-        Transaction d = build.get();
-        d.access = Collections.singletonList(ResourceRef.forAsset(9L));
-        assertThat(d).isNotEqualTo(a);
+        for (Map.Entry<String, Consumer<Transaction>> change : changes.entrySet()) {
+            Transaction changed = build.get();
+            change.getValue().accept(changed);
+            assertThat(changed).as(change.getKey()).isNotEqualTo(a);
+            assertThat(a).as(change.getKey()).isNotEqualTo(changed);
 
-        Transaction e = build.get();
-        e.applicationId = 2002L;
-        assertThat(e).isNotEqualTo(a);
+            Transaction changedAgain = build.get();
+            change.getValue().accept(changedAgain);
+            assertThat(changedAgain).as(change.getKey()).isEqualTo(changed);
+        }
+    }
 
-        Transaction f = build.get();
-        f.approvalProgram = new TEALProgram(new byte[]{0x06});
-        assertThat(f).isNotEqualTo(a);
+    // Encode a state proof transaction with byte arrays nested in maps and lists
+    private static byte[] encodeStateProofTxn(int pathByte, int messageByte) throws Exception {
+        Map<String, Object> sigProofs = new LinkedHashMap<>();
+        sigProofs.put("pth", Arrays.asList(new byte[]{1, 2, 3}, new byte[]{4, 5, (byte) pathByte}));
+        sigProofs.put("td", 1);
+
+        Transaction tx = new Transaction();
+        tx.type = Transaction.Type.StateProof;
+        tx.stateProofType = 0;
+        tx.stateProof = new LinkedHashMap<>();
+        tx.stateProof.put("S", sigProofs);
+        tx.stateProof.put("c", new byte[]{7, 8, 9});
+        tx.stateProof.put("w", 5000000000L);
+        tx.stateProofMessage = new LinkedHashMap<>();
+        tx.stateProofMessage.put("b", new byte[]{10, 11, (byte) messageByte});
+        tx.stateProofMessage.put("f", 257);
+        return Encoder.encodeToMsgPack(tx);
+    }
+
+    @Test
+    public void testStateProofEqualityComparesNestedContents() throws Exception {
+        byte[] encoded = encodeStateProofTxn(6, 12);
+        Transaction first = Encoder.decodeFromMsgPack(encoded, Transaction.class);
+        Transaction second = Encoder.decodeFromMsgPack(encoded, Transaction.class);
+        assertThat(first.stateProof).containsKeys("S", "c", "w");
+        assertThat(first.stateProofMessage).containsKeys("b", "f");
+        assertThat(first).isEqualTo(second);
+
+        // a single differing nested byte in either field is a difference
+        assertThat(Encoder.decodeFromMsgPack(encodeStateProofTxn(99, 12), Transaction.class)).isNotEqualTo(first);
+        assertThat(Encoder.decodeFromMsgPack(encodeStateProofTxn(6, 99), Transaction.class)).isNotEqualTo(first);
+
+        // so is a missing key
+        second.stateProof.remove("w");
+        assertThat(second).isNotEqualTo(first);
+        assertThat(first).isNotEqualTo(second);
     }
 
     @Test
     public void testHeartbeatChallengeDiscountRoundTrip() throws Exception {
-        Address hbAddress = new Address("NRJ2UKUNLR3FHLTIYG5RP576RXX7MAU25F7DW6LCM5D45WF67H6EFQMWNM");
+        // The plain golden is the "hb" map from testDeserializationHeartbeats. The discounted golden is that heartbeat
+        // with HbChallengeDiscount = true, as encoded by go-algorand-sdk's msgpack.Encode(types.HeartbeatTxnFields)
+        String addressEntry = "a161c4206c53aa2a8d5c7653ae68c1bb17f7fe8deff6029ae97e3b79626747ced8bef9fc";
+        String remainingEntries = "a26b6464a370726685a170c4200cd53c88ac86e09bec8f2d3f6ca3a543237aca977dede1ce1148626fe86d7679a3703173c4401113967d78cc9cd0d4c6ff48d8e60cd9747f24380cf05064c2fc89311b86a063f980c082935211db968fb3ae56409240cab837f12bffed877ca507bbffeca603a27032c4201f5ce67ed6806fb968e7637c19aec47df3e136224330d560a8c12e1bf822435fa3703273c44078aa50fa8fc62721821f42387fd96e3748bb04f5e532568902e5cb5f9360f034cdd2fb59b73b63a987e4c29d5c54e60fbbe15c7b76887491d5a140da25a3080ea173c44050378d72e730198581d059fdb0585e8219ba2a424e8cc43710efacd71ef56dceb00f5165d90ede0807c1dad73fb9e0773a2e61281b4f74a64d0862cfa32cdf07a27364c4208f54f8e20f93bb5747373ff495b079840fbb25c2596d6bb73dd9688ac27be0a2a3766964c4207072f2c3a2fd5d18297270f15b56e3431baa1b54c8ef470bd9bf85a7fce31886";
+        // the discount is key "c" (a1 63) with value true (c3), sorted between "a" and "kd" (a2 6b 64)
+        String goldenPlain = "85" + addressEntry + remainingEntries;
+        String goldenDiscounted = "86" + addressEntry + "a163c3" + remainingEntries;
 
+        HeartbeatTxnFields plain = Encoder.decodeFromMsgPack(
+                Hex.decode(goldenPlain), HeartbeatTxnFields.class);
+        assertThat(plain.hbChallengeDiscount).isFalse();
+        assertThat(Hex.toHexString(Encoder.encodeToMsgPack(plain))).isEqualTo(goldenPlain);
+
+        // set through the constructor, the flag encodes to the golden bytes
         HeartbeatTxnFields discounted = new HeartbeatTxnFields(
-                hbAddress, new HeartbeatProof(), new byte[32],
-                new ParticipationPublicKey(), BigInteger.valueOf(100), true);
-        HeartbeatTxnFields plain = new HeartbeatTxnFields(
-                hbAddress, new HeartbeatProof(), new byte[32],
-                new ParticipationPublicKey(), BigInteger.valueOf(100));
-
-        byte[] encDiscounted = Encoder.encodeToMsgPack(discounted);
-        byte[] encPlain = Encoder.encodeToMsgPack(plain);
-
-        // the "c" boolean (key + true value = 3 bytes) is only present when set
-        assertThat(encDiscounted.length).isEqualTo(encPlain.length + 3);
+                plain.hbAddress, plain.hbProof, plain.hbSeed, plain.hbVoteID, plain.hbKeyDilution, true);
+        assertThat(Hex.toHexString(Encoder.encodeToMsgPack(discounted))).isEqualTo(goldenDiscounted);
 
         HeartbeatTxnFields decoded = Encoder.decodeFromMsgPack(
-                Encoder.encodeToBase64(encDiscounted), HeartbeatTxnFields.class);
+                Hex.decode(goldenDiscounted), HeartbeatTxnFields.class);
         assertThat(decoded.hbChallengeDiscount).isTrue();
         assertThat(decoded).isEqualTo(discounted);
-
-        HeartbeatTxnFields decodedPlain = Encoder.decodeFromMsgPack(
-                Encoder.encodeToBase64(encPlain), HeartbeatTxnFields.class);
-        assertThat(decodedPlain.hbChallengeDiscount).isFalse();
-        assertThat(decodedPlain).isEqualTo(plain);
-        assertThat(decodedPlain).isNotEqualTo(discounted);
+        assertThat(decoded).isNotEqualTo(plain);
     }
 
     @Nested

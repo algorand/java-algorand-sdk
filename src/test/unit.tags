@@ -24,6 +24,7 @@
 @unit.responses
 @unit.responses.account_info_extras
 @unit.responses.231
+@unit.responses.app_box_access
 @unit.responses.blocksummary
 @unit.responses.messagepack
 @unit.responses.messagepack.231

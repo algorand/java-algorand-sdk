@@ -20,7 +20,9 @@ import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -338,14 +340,25 @@ public class Account {
 
     /**
      * mergeMultisigTransactions merges the given (partially) signed multisig transactions.
-     * @param txs partially signed multisig transactions to merge. Underlying transactions may be mutated.
+     * An auth address equal to the transaction sender means "not rekeyed": it is treated as absent, and is left out of
+     * the merged transaction because nodes reject it.
+     * @param txs partially signed multisig transactions to merge. They are not mutated.
      * @return a merged multisig transaction
      */
     public static SignedTransaction mergeMultisigTransactions(SignedTransaction... txs) {
         if (txs.length < 2) {
             throw new IllegalArgumentException("cannot merge a single transaction");
         }
-        SignedTransaction merged = txs[0];
+        // merge into a copy so that the inputs keep their signatures and auth addresses
+        SignedTransaction first = txs[0];
+        List<MultisigSubsig> subsigs = new ArrayList<>();
+        for (MultisigSubsig subsig : first.mSig.subsigs) {
+            subsigs.add(new MultisigSubsig(subsig.key, subsig.sig));
+        }
+        SignedTransaction merged = new SignedTransaction(first.tx, first.sig,
+                new MultisigSignature(first.mSig.version, first.mSig.threshold, subsigs), first.lSig, first.transactionID);
+        // the setter normalizes authAddr == sender to empty
+        merged.authAddr(first.authAddr);
         for (SignedTransaction tx : txs) {
             // check that multisig parameters match
             if (tx.mSig.version != merged.mSig.version ||
@@ -356,7 +369,7 @@ public class Account {
             if (!tx.mSig.convertToMultisigAddress().equals(merged.mSig.convertToMultisigAddress()))
                 throw new IllegalArgumentException("transaction msig addresses do not match");
             // check that authAddr match
-            if (!tx.authAddr.equals(merged.authAddr)) {
+            if (!authAddrsMatch(tx, first)) {
                 throw new IllegalArgumentException("transaction msig auth addr do not match");
             }
             for (int j = 0; j < tx.mSig.subsigs.size(); j++) {
@@ -375,6 +388,18 @@ public class Account {
             }
         }
         return merged;
+    }
+
+    /**
+     * Compare auth addresses, treating one equal to the transaction sender the same as an absent one.
+     */
+    private static boolean authAddrsMatch(SignedTransaction a, SignedTransaction b) {
+        if (a.authAddr.equals(b.authAddr)) return true;
+        return a.tx.sender.equals(b.tx.sender) && !isRekeyed(a) && !isRekeyed(b);
+    }
+
+    private static boolean isRekeyed(SignedTransaction stx) {
+        return !stx.authAddr.equals(new Address()) && !stx.authAddr.equals(stx.tx.sender);
     }
 
     /**

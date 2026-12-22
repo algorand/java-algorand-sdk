@@ -47,7 +47,8 @@ public class ResourceRef {
     /**
      * JsonCreator constructor for ResourceRef deserialization.
      * Empty ResourceRef objects (all fields null) stay empty so they re-encode
-     * canonically as an empty map.
+     * canonically as an empty map. Zero values are normalized to absent, like
+     * the factory methods do, because the canonical encoding omits them.
      */
     @JsonCreator
     public ResourceRef(
@@ -58,13 +59,13 @@ public class ResourceRef {
             @JsonProperty("l") LocalsRef locals,
             @JsonProperty("b") BoxRef box) {
         if (address != null) {
-            this.address = new Address(address);
+            this.address = forAddress(new Address(address)).address;
         }
-        this.asset = asset;
-        this.app = app;
-        this.holding = holding;
-        this.locals = locals;
-        this.box = box;
+        this.asset = asset == null ? null : forAsset(asset).asset;
+        this.app = app == null ? null : forApp(app).app;
+        this.holding = forHolding(holding).holding;
+        this.locals = forLocals(locals).locals;
+        this.box = forBox(box).box;
     }
 
     /**
