@@ -143,6 +143,13 @@ public class AlgodResponses {
         verifyResponse(blockResponse, shared.bodyFile);
     }
 
+    @Then("the parsed Get Block response should have load {int} and congestion tax {int} in millionths")
+    public void the_parsed_Get_Block_response_should_have_load_and_congestion_tax(Integer load, Integer congestionTax) throws IOException {
+        verifyResponse(blockResponse, shared.bodyFile);
+        assertThat(blockResponse.body().block.get("ld")).isEqualTo(load);
+        assertThat(blockResponse.body().block.get("ct")).isEqualTo(congestionTax);
+    }
+
     @Then("the parsed Suggested Transaction Parameters response should have first round valid of {int}")
     public void the_parsed_Suggested_Transaction_Parameters_response_should_have_first_round_valid_of(Integer int1) throws IOException {
         verifyResponse(transactionParametersResponse, shared.bodyFile);

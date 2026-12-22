@@ -88,6 +88,13 @@ public abstract class TransactionParametersBuilder<T extends TransactionParamete
     /**
      * Set the fee per bytes value. This value is multiplied by the estimated size of the transaction to reach a final transaction fee, or 1000, whichever is higher.
      * This field cannot be combined with flatFee.
+     *
+     * This may underpay: the node adds a per-byte surcharge for notes, application arguments, application programs and
+     * logic signature programs beyond their fee-free allowances (for logic signature programs, currently 1000 bytes per
+     * transaction, pooled across the group), and the size estimate does not include a logic signature or a group ID
+     * assigned later. In those cases use simulate to determine the required fee, and set it with flatFee. Logic
+     * signature arguments have a separate pool of the same size, but a group that exceeds it is rejected whatever the
+     * fee.
      * @param fee The fee per byte.
      * @return This builder.
      */
@@ -99,6 +106,13 @@ public abstract class TransactionParametersBuilder<T extends TransactionParamete
     /**
      * Set the fee per bytes value. This value is multiplied by the estimated size of the transaction to reach a final transaction fee, or 1000, whichever is higher.
      * This field cannot be combined with flatFee.
+     *
+     * This may underpay: the node adds a per-byte surcharge for notes, application arguments, application programs and
+     * logic signature programs beyond their fee-free allowances (for logic signature programs, currently 1000 bytes per
+     * transaction, pooled across the group), and the size estimate does not include a logic signature or a group ID
+     * assigned later. In those cases use simulate to determine the required fee, and set it with flatFee. Logic
+     * signature arguments have a separate pool of the same size, but a group that exceeds it is rejected whatever the
+     * fee.
      * @param fee The fee per byte.
      * @return This builder.
      */
@@ -111,6 +125,13 @@ public abstract class TransactionParametersBuilder<T extends TransactionParamete
     /**
      * Set the fee per bytes value. This value is multiplied by the estimated size of the transaction to reach a final transaction fee, or 1000, whichever is higher.
      * This field cannot be combined with flatFee.
+     *
+     * This may underpay: the node adds a per-byte surcharge for notes, application arguments, application programs and
+     * logic signature programs beyond their fee-free allowances (for logic signature programs, currently 1000 bytes per
+     * transaction, pooled across the group), and the size estimate does not include a logic signature or a group ID
+     * assigned later. In those cases use simulate to determine the required fee, and set it with flatFee. Logic
+     * signature arguments have a separate pool of the same size, but a group that exceeds it is rejected whatever the
+     * fee.
      * @param fee The fee per byte.
      * @return This builder.
      */
@@ -226,7 +247,8 @@ public abstract class TransactionParametersBuilder<T extends TransactionParamete
     }
 
     /**
-     * Set the note field. It may containe 1024 bytes of free form data.
+     * Set the note field. It may contain up to 4096 bytes; bytes beyond the network's fee-free allowance (currently 1024)
+     * incur a per-byte fee surcharge enforced by the node - use simulate to determine the required fee.
      * @param note The note field.
      * @return This builder.
      */
@@ -235,7 +257,8 @@ public abstract class TransactionParametersBuilder<T extends TransactionParamete
         return (T) this;
     }
     /**
-     * Set the note field using a UTF-8 encoded string. It may containe 1024 bytes of free form data.
+     * Set the note field using a UTF-8 encoded string. It may contain up to 4096 bytes; bytes beyond the network's fee-free allowance (currently 1024)
+     * incur a per-byte fee surcharge enforced by the node - use simulate to determine the required fee.
      * @param note The note field.
      * @return This builder.
      */
@@ -245,7 +268,8 @@ public abstract class TransactionParametersBuilder<T extends TransactionParamete
     }
 
     /**
-     * Set the note field using a Base64 encoded string. It may containe 1024 bytes of free form data.
+     * Set the note field using a Base64 encoded string. It may contain up to 4096 bytes; bytes beyond the network's fee-free allowance (currently 1024)
+     * incur a per-byte fee surcharge enforced by the node - use simulate to determine the required fee.
      * @param note The note field.
      * @return This builder.
      */

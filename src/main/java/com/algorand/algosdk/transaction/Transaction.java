@@ -1,6 +1,5 @@
 package com.algorand.algosdk.transaction;
 
-import com.algorand.algosdk.account.Account;
 import com.algorand.algosdk.builder.transaction.*;
 import com.algorand.algosdk.crypto.*;
 import com.algorand.algosdk.logic.StateSchema;
@@ -373,7 +372,7 @@ public class Transaction implements Serializable {
     ) {
         if (type != null) this.type = type;
         if (sender != null) this.sender = sender;
-        this.fee = (fee == null ? Account.MIN_TX_FEE_UALGOS : fee);
+        if (fee != null) this.fee = fee;
         if (firstValid != null) this.firstValid = firstValid;
         if (lastValid != null) this.lastValid = lastValid;
         setNote(note);
@@ -631,7 +630,59 @@ public class Transaction implements Serializable {
                 extraPages.equals(that.extraPages) &&
                 rejectVersion.equals(that.rejectVersion) &&
                 boxReferences.equals(that.boxReferences) &&
-                heartbeatFields.equals(that.heartbeatFields);
+                heartbeatFields.equals(that.heartbeatFields) &&
+                Objects.equals(applicationId, that.applicationId) &&
+                Objects.equals(onCompletion, that.onCompletion) &&
+                byteArrayListEquals(applicationArgs, that.applicationArgs) &&
+                Objects.equals(accounts, that.accounts) &&
+                Objects.equals(foreignApps, that.foreignApps) &&
+                Objects.equals(foreignAssets, that.foreignAssets) &&
+                Objects.equals(approvalProgram, that.approvalProgram) &&
+                Objects.equals(clearStateProgram, that.clearStateProgram) &&
+                Objects.equals(globalStateSchema, that.globalStateSchema) &&
+                Objects.equals(localStateSchema, that.localStateSchema) &&
+                Objects.equals(access, that.access) &&
+                Objects.equals(stateProofType, that.stateProofType) &&
+                deepValueEquals(stateProof, that.stateProof) &&
+                deepValueEquals(stateProofMessage, that.stateProofMessage);
+    }
+
+    // List<byte[]>.equals compares elements by reference; compare contents instead
+    private static boolean byteArrayListEquals(List<byte[]> a, List<byte[]> b) {
+        if (a == b) return true;
+        if (a == null || b == null || a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) {
+            if (!Arrays.equals(a.get(i), b.get(i))) return false;
+        }
+        return true;
+    }
+
+    // State proof fields decode to untyped nested maps, lists and byte arrays. Map.equals and List.equals
+    // compare the byte arrays by reference; compare contents at every level instead
+    private static boolean deepValueEquals(Object a, Object b) {
+        if (a instanceof Map && b instanceof Map) {
+            Map<?, ?> mapA = (Map<?, ?>) a;
+            Map<?, ?> mapB = (Map<?, ?>) b;
+            if (mapA.size() != mapB.size()) return false;
+            for (Map.Entry<?, ?> entry : mapA.entrySet()) {
+                if (!mapB.containsKey(entry.getKey()) ||
+                        !deepValueEquals(entry.getValue(), mapB.get(entry.getKey()))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (a instanceof List && b instanceof List) {
+            List<?> listA = (List<?>) a;
+            List<?> listB = (List<?>) b;
+            if (listA.size() != listB.size()) return false;
+            Iterator<?> itB = listB.iterator();
+            for (Object value : listA) {
+                if (!deepValueEquals(value, itB.next())) return false;
+            }
+            return true;
+        }
+        return Objects.deepEquals(a, b);
     }
 
     /**

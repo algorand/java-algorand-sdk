@@ -20,7 +20,9 @@ import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -163,9 +165,8 @@ public class Account {
             byte[] prefixEncodedTx = tx.bytesToSign();
             Signature txSig = rawSignBytes(Arrays.copyOf(prefixEncodedTx, prefixEncodedTx.length));
             SignedTransaction stx = new SignedTransaction(tx, txSig, tx.txID());
-            if (!tx.sender.equals(this.address)) {
-                stx.authAddr(this.address);
-            }
+            // the setter normalizes authAddr == sender to empty ("not rekeyed")
+            stx.authAddr(this.address);
             return stx;
         } catch (IOException e) {
             throw new RuntimeException("unexpected behavior", e);
@@ -189,6 +190,9 @@ public class Account {
 
     /**
      * Sign a transaction with this account, replacing the fee with the given feePerByte.
+     *
+     * This may underpay, see {@link #setFeeByFeePerByte(Transaction, BigInteger)}. In those cases set the required fee on
+     * the transaction, and sign it with {@link #signTransaction(Transaction)}, which does not change the fee.
      * @param tx transaction to sign
      * @param feePerByte fee per byte, often returned as a suggested fee
      * @return a signed transaction
@@ -221,6 +225,8 @@ public class Account {
 
     /**
      * Sets the transaction fee according to suggestedFeePerByte * estimateTxSize.
+     *
+     * This may underpay, see {@link #setFeeByFeePerByte(Transaction, BigInteger)}.
      * @param tx transaction to populate fee field
      * @param suggestedFeePerByte suggestedFee given by network
      * @throws NoSuchAlgorithmException could not estimate tx encoded size.
@@ -231,6 +237,13 @@ public class Account {
 
     /**
      * Sets the transaction fee according to suggestedFeePerByte * estimateTxSize.
+     *
+     * This may underpay: the node adds a per-byte surcharge for notes, application arguments, application programs and
+     * logic signature programs beyond their fee-free allowances, and the size estimate assumes a single ed25519
+     * signature and does not include a group ID assigned later, see {@link #estimatedEncodedSize(Transaction)}. In those
+     * cases use simulate to determine the required fee, and set it on the transaction instead of calling this method, for
+     * example with
+     * {@link com.algorand.algosdk.builder.transaction.TransactionParametersBuilder#flatFee(BigInteger)}.
      * @param tx transaction to populate fee field
      * @param suggestedFeePerByte suggestedFee given by network
      * @throws NoSuchAlgorithmException could not estimate tx encoded size.
@@ -253,6 +266,10 @@ public class Account {
     /**
      * EstimateEncodedSize returns the estimated encoded size of the transaction including the signature.
      * This function is useful for calculating the fee from suggested fee per byte.
+     *
+     * The estimate assumes a single ed25519 signature, so it does not cover the size of a multisig or logic signature.
+     * It also does not include a group ID that is assigned later.
+     * A fee calculated from it may underpay, see {@link #setFeeByFeePerByte(Transaction, BigInteger)}.
      * @return an estimated byte size for the transaction.
      */
     public static BigInteger estimatedEncodedSize(Transaction tx) throws NoSuchAlgorithmException {
@@ -331,23 +348,39 @@ public class Account {
         }
         // generate signed transaction
         SignedTransaction stx = new SignedTransaction(tx, mSig, txSig.transactionID);
-        // if the transaction sender address is not multi-sig address
-        // set the auth address as the multi-sig address
-        if (!tx.sender.equals(from.toAddress()))
-            stx.authAddr = from.toAddress();
+        // if the transaction sender is not the multi-sig address, the multi-sig
+        // address becomes the auth address (the setter normalizes sender to empty)
+        stx.authAddr(from.toAddress());
         return stx;
     }
 
     /**
      * mergeMultisigTransactions merges the given (partially) signed multisig transactions.
-     * @param txs partially signed multisig transactions to merge. Underlying transactions may be mutated.
+     * An auth address equal to the transaction sender means "not rekeyed": it is treated as absent, and is left out of
+     * the merged transaction because nodes reject it.
+     * @param txs partially signed multisig transactions to merge. The merge itself does not modify them, but the result
+     *            reuses the {@code tx}, {@code sig} and {@code lSig} objects of the first one (only the multisig
+     *            subsignatures are copied).
      * @return a merged multisig transaction
      */
     public static SignedTransaction mergeMultisigTransactions(SignedTransaction... txs) {
         if (txs.length < 2) {
             throw new IllegalArgumentException("cannot merge a single transaction");
         }
-        SignedTransaction merged = txs[0];
+        // merge into a copy so that the inputs keep their signatures and auth addresses
+        SignedTransaction first = txs[0];
+        List<MultisigSubsig> subsigs = new ArrayList<>();
+        for (MultisigSubsig subsig : first.mSig.subsigs) {
+            subsigs.add(new MultisigSubsig(subsig.key, subsig.sig));
+        }
+        SignedTransaction merged = new SignedTransaction(first.tx,
+                new MultisigSignature(first.mSig.version, first.mSig.threshold, subsigs), "");
+        // assign these directly: the public fields may have been set to null, which the constructors reject
+        merged.sig = first.sig;
+        merged.lSig = first.lSig;
+        merged.transactionID = first.transactionID;
+        // the setter normalizes authAddr == sender to empty
+        merged.authAddr(first.authAddr);
         for (SignedTransaction tx : txs) {
             // check that multisig parameters match
             if (tx.mSig.version != merged.mSig.version ||
@@ -358,7 +391,7 @@ public class Account {
             if (!tx.mSig.convertToMultisigAddress().equals(merged.mSig.convertToMultisigAddress()))
                 throw new IllegalArgumentException("transaction msig addresses do not match");
             // check that authAddr match
-            if (!tx.authAddr.equals(merged.authAddr)) {
+            if (!authAddrsMatch(tx, first)) {
                 throw new IllegalArgumentException("transaction msig auth addr do not match");
             }
             for (int j = 0; j < tx.mSig.subsigs.size(); j++) {
@@ -377,6 +410,24 @@ public class Account {
             }
         }
         return merged;
+    }
+
+    /**
+     * Compare auth addresses, treating null, the empty address and an address equal to the transaction sender as
+     * absent.
+     */
+    private static boolean authAddrsMatch(SignedTransaction a, SignedTransaction b) {
+        if (authAddrOrEmpty(a).equals(authAddrOrEmpty(b))) return true;
+        return a.tx.sender.equals(b.tx.sender) && !isRekeyed(a) && !isRekeyed(b);
+    }
+
+    private static boolean isRekeyed(SignedTransaction stx) {
+        Address authAddr = authAddrOrEmpty(stx);
+        return !authAddr.equals(new Address()) && !authAddr.equals(stx.tx.sender);
+    }
+
+    private static Address authAddrOrEmpty(SignedTransaction stx) {
+        return stx.authAddr == null ? new Address() : stx.authAddr;
     }
 
     /**
@@ -543,8 +594,8 @@ public class Account {
 
         try {
             SignedTransaction stx = new SignedTransaction(tx, lsig, tx.txID());
-            if (!stx.tx.sender.equals(lsigAddr))
-                stx.authAddr = lsigAddr;
+            // the setter normalizes authAddr == sender to empty ("not rekeyed")
+            stx.authAddr(lsigAddr);
             return stx;
         } catch (Exception ex) {
             throw new IOException("could not encode transactions", ex);

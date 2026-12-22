@@ -22,6 +22,7 @@ import java.util.Arrays;
 import java.util.Random;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 public class TestAccount {
     @Test
@@ -284,6 +285,171 @@ public class TestAccount {
         int feeIndex = Bytes.indexOf(bytesToSign, ("fee").getBytes(StandardCharsets.UTF_8));
         bytesToSign[feeIndex + 4] = 1;
         assertThat(stxFromBytes.mSig.verify(bytesToSign)).isFalse();
+    }
+
+    // Build an msig partial signed by the given account
+    private SignedTransaction makeMsigPartial(MultisigAddress msig, Address sender, Account signer) throws Exception {
+        Transaction tx = Transaction.PaymentTransactionBuilder()
+                .sender(sender)
+                .flatFee(1000)
+                .firstValid(1)
+                .lastValid(1000)
+                .amount(5000)
+                .receiver(sender)
+                .genesisHash(new Digest())
+                .build();
+        return signer.signMultisigTransaction(msig, tx);
+    }
+
+    // Another tool may emit sgnr even when it equals the sender. The setter would normalize it, so decode it instead
+    private SignedTransaction decodeWithSgnr(SignedTransaction partial, Address sgnr) throws Exception {
+        SignedTransaction copy = Encoder.decodeFromMsgPack(Encoder.encodeToMsgPack(partial), SignedTransaction.class);
+        copy.authAddr = sgnr;
+        SignedTransaction decoded = Encoder.decodeFromMsgPack(Encoder.encodeToMsgPack(copy), SignedTransaction.class);
+        assertThat(decoded.authAddr).isEqualTo(sgnr);
+        return decoded;
+    }
+
+    private MultisigAddress makeMsig(Account... accounts) {
+        ArrayList<Ed25519PublicKey> keys = new ArrayList<>();
+        for (Account account : accounts) {
+            keys.add(account.getEd25519PublicKey());
+        }
+        return new MultisigAddress(1, 2, keys);
+    }
+
+    @Test
+    public void testMergeMultisigTreatsAuthAddrEqualToSenderAsAbsent() throws Exception {
+        Account one = new Account();
+        Account two = new Account();
+        MultisigAddress msig = makeMsig(one, two);
+        Address sender = msig.toAddress();
+
+        SignedTransaction plainOne = makeMsigPartial(msig, sender, one);
+        SignedTransaction plainTwo = makeMsigPartial(msig, sender, two);
+        SignedTransaction sgnrOne = decodeWithSgnr(plainOne, sender);
+        SignedTransaction sgnrTwo = decodeWithSgnr(plainTwo, sender);
+        byte[] expected = Encoder.encodeToMsgPack(Account.mergeMultisigTransactions(plainOne, plainTwo));
+
+        SignedTransaction[][] pairs = {{sgnrOne, sgnrTwo}, {sgnrOne, plainTwo}, {plainOne, sgnrTwo}};
+        for (SignedTransaction[] pair : pairs) {
+            byte[] firstBefore = Encoder.encodeToMsgPack(pair[0]);
+            byte[] secondBefore = Encoder.encodeToMsgPack(pair[1]);
+
+            SignedTransaction merged = Account.mergeMultisigTransactions(pair);
+            assertThat(merged.authAddr).isEqualTo(new Address());
+            assertThat(merged.mSig.verify(merged.tx.bytesToSign())).isTrue();
+            assertThat(Encoder.encodeToMsgPack(merged)).isEqualTo(expected);
+
+            // the inputs are not mutated
+            assertThat(Encoder.encodeToMsgPack(pair[0])).isEqualTo(firstBefore);
+            assertThat(Encoder.encodeToMsgPack(pair[1])).isEqualTo(secondBefore);
+        }
+    }
+
+    @Test
+    public void testAppendMultisigTreatsAuthAddrEqualToSenderAsAbsent() throws Exception {
+        Account one = new Account();
+        Account two = new Account();
+        MultisigAddress msig = makeMsig(one, two);
+        SignedTransaction partial = decodeWithSgnr(makeMsigPartial(msig, msig.toAddress(), one), msig.toAddress());
+        byte[] before = Encoder.encodeToMsgPack(partial);
+
+        SignedTransaction appended = two.appendMultisigTransaction(msig, partial);
+        assertThat(appended.authAddr).isEqualTo(new Address());
+        assertThat(appended.mSig.verify(appended.tx.bytesToSign())).isTrue();
+        assertThat(Encoder.encodeToMsgPack(partial)).isEqualTo(before);
+    }
+
+    @Test
+    public void testMergeMultisigToleratesNullFields() throws Exception {
+        Account one = new Account();
+        Account two = new Account();
+        MultisigAddress msig = makeMsig(one, two);
+        SignedTransaction first = makeMsigPartial(msig, msig.toAddress(), one);
+        SignedTransaction second = makeMsigPartial(msig, msig.toAddress(), two);
+        first.sig = null;
+        first.lSig = null;
+        first.transactionID = null;
+
+        SignedTransaction merged = Account.mergeMultisigTransactions(first, second);
+        assertThat(merged.sig).isNull();
+        assertThat(merged.lSig).isNull();
+        assertThat(merged.transactionID).isNull();
+        assertThat(merged.mSig.verify(merged.tx.bytesToSign())).isTrue();
+    }
+
+    @Test
+    public void testMergeMultisigToleratesNullAuthAddr() throws Exception {
+        Account one = new Account();
+        Account two = new Account();
+        MultisigAddress msig = makeMsig(one, two);
+        Address sender = msig.toAddress();
+
+        SignedTransaction plainOne = makeMsigPartial(msig, sender, one);
+        SignedTransaction plainTwo = makeMsigPartial(msig, sender, two);
+        byte[] expected = Encoder.encodeToMsgPack(Account.mergeMultisigTransactions(plainOne, plainTwo));
+
+        // A null authAddr means "not rekeyed", like the empty address
+        SignedTransaction nullOne = makeMsigPartial(msig, sender, one);
+        nullOne.authAddr = null;
+        SignedTransaction nullTwo = makeMsigPartial(msig, sender, two);
+        nullTwo.authAddr = null;
+
+        SignedTransaction[][] pairs = {
+                {nullOne, plainTwo},
+                {plainOne, nullTwo},
+                {nullOne, nullTwo},
+                {nullOne, decodeWithSgnr(plainTwo, sender)},
+                {decodeWithSgnr(plainOne, sender), nullTwo},
+        };
+        for (SignedTransaction[] pair : pairs) {
+            SignedTransaction merged = Account.mergeMultisigTransactions(pair);
+            assertThat(merged.authAddr).isEqualTo(new Address());
+            assertThat(merged.mSig.verify(merged.tx.bytesToSign())).isTrue();
+            assertThat(Encoder.encodeToMsgPack(merged)).isEqualTo(expected);
+        }
+
+        // A null authAddr still mismatches a distinct rekeyed auth address
+        Address rekeyed = new Account().getAddress();
+        SignedTransaction rekeyedOne = makeMsigPartial(msig, rekeyed, one);
+        SignedTransaction nullRekeyedTwo = makeMsigPartial(msig, rekeyed, two);
+        nullRekeyedTwo.authAddr = null;
+        for (SignedTransaction[] pair : new SignedTransaction[][]{{rekeyedOne, nullRekeyedTwo}, {nullRekeyedTwo, rekeyedOne}}) {
+            assertThatThrownBy(() -> Account.mergeMultisigTransactions(pair))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("auth addr do not match");
+        }
+    }
+
+    @Test
+    public void testMergeMultisigRejectsAuthAddrMismatch() throws Exception {
+        Account one = new Account();
+        Account two = new Account();
+        MultisigAddress msig = makeMsig(one, two);
+        Address rekeyed = new Account().getAddress();
+
+        // rekeyed sender: the msig address is the auth address and is kept
+        SignedTransaction rekeyedOne = makeMsigPartial(msig, rekeyed, one);
+        SignedTransaction rekeyedTwo = makeMsigPartial(msig, rekeyed, two);
+        assertThat(Account.mergeMultisigTransactions(rekeyedOne, rekeyedTwo).authAddr).isEqualTo(msig.toAddress());
+
+        // absent, equal to the sender, or a different account: none of them match it
+        for (Address other : Arrays.asList(new Address(), rekeyed, one.getAddress())) {
+            SignedTransaction mismatched = decodeWithSgnr(rekeyedTwo, other);
+            for (SignedTransaction[] pair : new SignedTransaction[][]{{rekeyedOne, mismatched}, {mismatched, rekeyedOne}}) {
+                assertThatThrownBy(() -> Account.mergeMultisigTransactions(pair))
+                        .isInstanceOf(IllegalArgumentException.class)
+                        .hasMessageContaining("auth addr do not match");
+            }
+        }
+
+        // each sgnr equals its own sender, but the senders differ
+        SignedTransaction senderOne = decodeWithSgnr(makeMsigPartial(msig, one.getAddress(), one), one.getAddress());
+        SignedTransaction senderTwo = decodeWithSgnr(makeMsigPartial(msig, two.getAddress(), two), two.getAddress());
+        assertThatThrownBy(() -> Account.mergeMultisigTransactions(senderOne, senderTwo))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("auth addr do not match");
     }
 
     @Test
@@ -622,5 +788,70 @@ public class TestAccount {
             byte[] expectedBytes = Encoder.decodeFromBase32StripPad(expectedByteEncoded);
             testSign(lsig, new Address(otherAddrStr), expectedTxID, ma.toAddress(), expectedBytes);
         }
+    }
+
+    @Test
+    public void testDecodePreservesLegacyAuthAddrEqualToSender() throws Exception {
+        Account account = new Account();
+        Account other = new Account();
+
+        Transaction tx = Transaction.PaymentTransactionBuilder()
+                .sender(account.getAddress())
+                .receiver(other.getAddress())
+                .flatFee(1000)
+                .amount(100)
+                .firstValid(1)
+                .lastValid(100)
+                .genesisHash(new Digest())
+                .build();
+
+        // Simulate historical chain data with sgnr == sender by writing the
+        // field directly, bypassing the normalizing setter
+        SignedTransaction stx = account.signTransaction(tx);
+        stx.authAddr = account.getAddress();
+        String encoded = Encoder.encodeToBase64(Encoder.encodeToMsgPack(stx));
+
+        // Decoding must preserve it (never normalize) and re-encode byte-identically
+        SignedTransaction decoded = Encoder.decodeFromMsgPack(encoded, SignedTransaction.class);
+        assertThat(decoded.authAddr).isEqualTo(account.getAddress());
+        assertThat(Encoder.encodeToBase64(Encoder.encodeToMsgPack(decoded))).isEqualTo(encoded);
+    }
+
+    @Test
+    public void testAuthAddrEqualToSenderNormalizedToEmpty() throws Exception {
+        Account account = new Account();
+        Account other = new Account();
+
+        Transaction tx = Transaction.PaymentTransactionBuilder()
+                .sender(account.getAddress())
+                .receiver(other.getAddress())
+                .flatFee(1000)
+                .amount(100)
+                .firstValid(1)
+                .lastValid(100)
+                .genesisHash(new Digest())
+                .build();
+
+        SignedTransaction stx = account.signTransaction(tx);
+        assertThat(stx.authAddr).isEqualTo(new Address());
+
+        // Explicitly setting authAddr == sender is a redundant no-op that nodes
+        // now reject; the setter normalizes it back to empty ("not rekeyed").
+        stx.authAddr(account.getAddress());
+        assertThat(stx.authAddr).isEqualTo(new Address());
+
+        // The encoded transaction must not contain an sgnr field at all
+        byte[] enc = Encoder.encodeToMsgPack(stx);
+        java.util.Map<String, Object> fields = Encoder.decodeFromMsgPack(
+                Encoder.encodeToBase64(enc), java.util.Map.class);
+        assertThat(fields).doesNotContainKey("sgnr");
+
+        // A genuinely different auth address is preserved
+        stx.authAddr(other.getAddress());
+        assertThat(stx.authAddr).isEqualTo(other.getAddress());
+        byte[] encRekeyed = Encoder.encodeToMsgPack(stx);
+        java.util.Map<String, Object> fieldsRekeyed = Encoder.decodeFromMsgPack(
+                Encoder.encodeToBase64(encRekeyed), java.util.Map.class);
+        assertThat(fieldsRekeyed).containsKey("sgnr");
     }
 }

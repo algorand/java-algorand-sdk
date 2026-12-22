@@ -3,11 +3,13 @@ package com.algorand.algosdk.transaction;
 import com.algorand.algosdk.account.Account;
 import com.algorand.algosdk.builder.transaction.ApplicationBaseTransactionBuilder.HoldingReference;
 import com.algorand.algosdk.crypto.*;
+import com.algorand.algosdk.logic.StateSchema;
 import com.algorand.algosdk.mnemonic.Mnemonic;
 import com.algorand.algosdk.unit.utils.TestingUtils;
 import com.algorand.algosdk.util.Encoder;
 import com.algorand.algosdk.util.TestUtil;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.bouncycastle.util.encoders.Hex;
 import org.junit.Assert;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -19,6 +21,10 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -931,7 +937,177 @@ public class TestTransaction {
         assertThat(o.tx.type).isEqualTo(Transaction.Type.Heartbeat);
         assertThat(o.tx.heartbeatFields.hbKeyDilution).isEqualTo(100);
         assertThat(o.tx.heartbeatFields.hbAddress).isEqualTo(hbAddress);
+        // a heartbeat without the challenge discount decodes to false
+        assertThat(o.tx.heartbeatFields.hbChallengeDiscount).isFalse();
         TestUtil.serializeDeserializeCheck(o);
+    }
+
+    @Test
+    public void testEqualsCoversAppCallAndAccessFields() throws Exception {
+        Address sender = new Address("47YPQTIGQEO7T4Y4RWDYWEKV6RTR2UNBQXBABEEGM72ESWDQNCQ52OPASU");
+        byte[] gh = Encoder.decodeFromBase64("SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=");
+
+        // Build twice with separately-allocated argument arrays: equality must be
+        // by content, not reference
+        java.util.function.Supplier<Transaction> build = () -> {
+            try {
+                return Transaction.ApplicationCallTransactionBuilder()
+                        .sender(sender)
+                        .applicationId(1001L)
+                        .args(Collections.singletonList("arg".getBytes()))
+                        .accounts(Collections.singletonList(sender))
+                        .foreignApps(Collections.singletonList(55L))
+                        .firstValid(1000)
+                        .lastValid(2000)
+                        .genesisHash(new Digest(gh))
+                        .build();
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        };
+
+        Transaction a = build.get();
+        Transaction b = build.get();
+        assertThat(a).isEqualTo(b);
+
+        // Decode-vs-built equality now covers the app-call fields
+        Transaction decoded = Encoder.decodeFromMsgPack(
+                Encoder.encodeToBase64(Encoder.encodeToMsgPack(a)), Transaction.class);
+        assertThat(decoded).isEqualTo(a);
+
+        // Each app-call, access and state proof field participates in equality on its own
+        Map<String, Consumer<Transaction>> changes = new LinkedHashMap<>();
+        changes.put("applicationArgs", t -> t.applicationArgs = Collections.singletonList("other".getBytes()));
+        changes.put("onCompletion", t -> t.onCompletion = Transaction.OnCompletion.OptInOC);
+        changes.put("approvalProgram", t -> t.approvalProgram = new TEALProgram(new byte[]{0x06}));
+        changes.put("clearStateProgram", t -> t.clearStateProgram = new TEALProgram(new byte[]{0x06}));
+        changes.put("accounts", t -> t.accounts = Arrays.asList(sender, sender));
+        changes.put("foreignApps", t -> t.foreignApps = Collections.singletonList(56L));
+        changes.put("foreignAssets", t -> t.foreignAssets = Collections.singletonList(57L));
+        changes.put("boxReferences", t -> t.boxReferences =
+                Collections.singletonList(new Transaction.BoxReference(0, "box".getBytes())));
+        changes.put("globalStateSchema", t -> t.globalStateSchema = new StateSchema(1, 0));
+        changes.put("localStateSchema", t -> t.localStateSchema = new StateSchema(0, 1));
+        changes.put("applicationId", t -> t.applicationId = 2002L);
+        changes.put("extraPages", t -> t.extraPages = 1L);
+        changes.put("rejectVersion", t -> t.rejectVersion = 1L);
+        changes.put("access", t -> t.access = Collections.singletonList(ResourceRef.forAsset(9L)));
+        changes.put("stateProofType", t -> t.stateProofType = 1);
+        changes.put("stateProof", t -> t.stateProof = Collections.singletonMap("w", 1));
+        changes.put("stateProofMessage", t -> t.stateProofMessage = Collections.singletonMap("f", 1));
+
+        for (Map.Entry<String, Consumer<Transaction>> change : changes.entrySet()) {
+            Transaction changed = build.get();
+            change.getValue().accept(changed);
+            assertThat(changed).as(change.getKey()).isNotEqualTo(a);
+            assertThat(a).as(change.getKey()).isNotEqualTo(changed);
+
+            Transaction changedAgain = build.get();
+            change.getValue().accept(changedAgain);
+            assertThat(changedAgain).as(change.getKey()).isEqualTo(changed);
+        }
+    }
+
+    // Encode a state proof transaction with byte arrays nested in maps and lists
+    private static byte[] encodeStateProofTxn(int pathByte, int messageByte) throws Exception {
+        Map<String, Object> sigProofs = new LinkedHashMap<>();
+        sigProofs.put("pth", Arrays.asList(new byte[]{1, 2, 3}, new byte[]{4, 5, (byte) pathByte}));
+        sigProofs.put("td", 1);
+
+        Transaction tx = new Transaction();
+        tx.type = Transaction.Type.StateProof;
+        tx.stateProofType = 0;
+        tx.stateProof = new LinkedHashMap<>();
+        tx.stateProof.put("S", sigProofs);
+        tx.stateProof.put("c", new byte[]{7, 8, 9});
+        tx.stateProof.put("w", 5000000000L);
+        tx.stateProofMessage = new LinkedHashMap<>();
+        tx.stateProofMessage.put("b", new byte[]{10, 11, (byte) messageByte});
+        tx.stateProofMessage.put("f", 257);
+        return Encoder.encodeToMsgPack(tx);
+    }
+
+    @Test
+    public void testStateProofEqualityComparesNestedContents() throws Exception {
+        byte[] encoded = encodeStateProofTxn(6, 12);
+        Transaction first = Encoder.decodeFromMsgPack(encoded, Transaction.class);
+        Transaction second = Encoder.decodeFromMsgPack(encoded, Transaction.class);
+        assertThat(first.stateProof).containsKeys("S", "c", "w");
+        assertThat(first.stateProofMessage).containsKeys("b", "f");
+        assertThat(first).isEqualTo(second);
+
+        // a single differing nested byte in either field is a difference
+        assertThat(Encoder.decodeFromMsgPack(encodeStateProofTxn(99, 12), Transaction.class)).isNotEqualTo(first);
+        assertThat(Encoder.decodeFromMsgPack(encodeStateProofTxn(6, 99), Transaction.class)).isNotEqualTo(first);
+
+        // so is a missing key
+        second.stateProof.remove("w");
+        assertThat(second).isNotEqualTo(first);
+        assertThat(first).isNotEqualTo(second);
+    }
+
+    @Test
+    public void testZeroFeeSurvivesDecoding() throws Exception {
+        Transaction tx = Transaction.PaymentTransactionBuilder()
+                .sender(DEFAULT_ACCOUNT.getAddress())
+                .receiver(DEFAULT_ACCOUNT.getAddress())
+                .amount(1)
+                .flatFee(0)
+                .firstValid(1)
+                .lastValid(10)
+                .genesisHash(new byte[32])
+                .build();
+        byte[] encoded = Encoder.encodeToMsgPack(tx);
+
+        Transaction decoded = Encoder.decodeFromMsgPack(encoded, Transaction.class);
+        assertThat(decoded.fee).isEqualTo(BigInteger.ZERO);
+        assertThat(Encoder.encodeToMsgPack(decoded)).isEqualTo(encoded);
+    }
+
+    @Test
+    public void testHeartbeatChallengeDiscountRoundTrip() throws Exception {
+        // The plain golden is the "hb" map from testDeserializationHeartbeats. The discounted golden is that heartbeat
+        // with HbChallengeDiscount = true, as encoded by go-algorand-sdk's msgpack.Encode(types.HeartbeatTxnFields)
+        String addressEntry = "a161c4206c53aa2a8d5c7653ae68c1bb17f7fe8deff6029ae97e3b79626747ced8bef9fc";
+        String remainingEntries = "a26b6464a370726685a170c4200cd53c88ac86e09bec8f2d3f6ca3a543237aca977dede1ce1148626fe86d7679a3703173c4401113967d78cc9cd0d4c6ff48d8e60cd9747f24380cf05064c2fc89311b86a063f980c082935211db968fb3ae56409240cab837f12bffed877ca507bbffeca603a27032c4201f5ce67ed6806fb968e7637c19aec47df3e136224330d560a8c12e1bf822435fa3703273c44078aa50fa8fc62721821f42387fd96e3748bb04f5e532568902e5cb5f9360f034cdd2fb59b73b63a987e4c29d5c54e60fbbe15c7b76887491d5a140da25a3080ea173c44050378d72e730198581d059fdb0585e8219ba2a424e8cc43710efacd71ef56dceb00f5165d90ede0807c1dad73fb9e0773a2e61281b4f74a64d0862cfa32cdf07a27364c4208f54f8e20f93bb5747373ff495b079840fbb25c2596d6bb73dd9688ac27be0a2a3766964c4207072f2c3a2fd5d18297270f15b56e3431baa1b54c8ef470bd9bf85a7fce31886";
+        // the discount is key "c" (a1 63) with value true (c3), sorted between "a" and "kd" (a2 6b 64)
+        String goldenPlain = "85" + addressEntry + remainingEntries;
+        String goldenDiscounted = "86" + addressEntry + "a163c3" + remainingEntries;
+
+        HeartbeatTxnFields plain = Encoder.decodeFromMsgPack(
+                Hex.decode(goldenPlain), HeartbeatTxnFields.class);
+        assertThat(plain.hbChallengeDiscount).isFalse();
+        assertThat(Hex.toHexString(Encoder.encodeToMsgPack(plain))).isEqualTo(goldenPlain);
+
+        // set through the constructor, the flag encodes to the golden bytes
+        HeartbeatTxnFields discounted = new HeartbeatTxnFields(
+                plain.hbAddress, plain.hbProof, plain.hbSeed, plain.hbVoteID, plain.hbKeyDilution, true);
+        assertThat(Hex.toHexString(Encoder.encodeToMsgPack(discounted))).isEqualTo(goldenDiscounted);
+
+        HeartbeatTxnFields decoded = Encoder.decodeFromMsgPack(
+                Hex.decode(goldenDiscounted), HeartbeatTxnFields.class);
+        assertThat(decoded.hbChallengeDiscount).isTrue();
+        assertThat(decoded).isEqualTo(discounted);
+        assertThat(decoded).isNotEqualTo(plain);
+    }
+
+    @Test
+    public void testHeartbeatFiveArgumentByteConstructor() throws Exception {
+        byte[] address = new byte[32];
+        byte[] seed = new byte[32];
+        byte[] voteID = new byte[32];
+        address[0] = 1;
+        seed[0] = 2;
+        voteID[0] = 3;
+
+        HeartbeatTxnFields fields = new HeartbeatTxnFields(
+                address, new HeartbeatProof(), seed, voteID, BigInteger.valueOf(100));
+        HeartbeatTxnFields withNullDiscount = new HeartbeatTxnFields(
+                address, new HeartbeatProof(), seed, voteID, BigInteger.valueOf(100), null);
+        byte[] encoded = Encoder.encodeToMsgPack(fields);
+        assertThat(fields.hbChallengeDiscount).isFalse();
+        assertThat(encoded).isEqualTo(Encoder.encodeToMsgPack(withNullDiscount));
+        assertThat(Encoder.decodeFromMsgPack(encoded, HeartbeatTxnFields.class)).isEqualTo(fields);
     }
 
     @Nested
@@ -1162,6 +1338,96 @@ public class TestTransaction {
 
         encoded = Encoder.encodeToBase64(Encoder.encodeToMsgPack(tx));
         Transaction decoded = Encoder.decodeFromMsgPack(encoded, tx.getClass());
-        assertEqual(tx2, decoded);
+        // The reordered access list round-trips faithfully, and is a genuinely
+        // different transaction than the original ordering (indices shift meaning)
+        assertEqual(tx, decoded);
+        assertThat(decoded).isNotEqualTo(tx2);
+    }
+
+    // The payment below, written with ObjectOutputStream by the SDK before hbChallengeDiscount was added
+    private static final String JAVA_SERIALIZED_PAYMENT =
+            "rO0ABXNyACxjb20uYWxnb3JhbmQuYWxnb3Nkay50cmFuc2FjdGlvbi5UcmFuc2FjdGlvbmMGle6fYRTOAgAxWgALZnJlZXplU3RhdGVaAAdu" +
+            "b25wYXJ0TAAGYWNjZXNzdAAQTGphdmEvdXRpbC9MaXN0O0wACGFjY291bnRzcQB+AAFMAAZhbW91bnR0ABZMamF2YS9tYXRoL0JpZ0ludGVn" +
+            "ZXI7TAAPYXBwbGljYXRpb25BcmdzcQB+AAFMAA1hcHBsaWNhdGlvbklkdAAQTGphdmEvbGFuZy9Mb25nO0wAD2FwcHJvdmFsUHJvZ3JhbXQA" +
+            "KUxjb20vYWxnb3JhbmQvYWxnb3Nkay9jcnlwdG8vVEVBTFByb2dyYW07TAALYXNzZXRBbW91bnRxAH4AAkwADGFzc2V0Q2xvc2VUb3QAJUxj" +
+            "b20vYWxnb3JhbmQvYWxnb3Nkay9jcnlwdG8vQWRkcmVzcztMAA1hc3NldEZyZWV6ZUlEcQB+AAJMAAphc3NldEluZGV4cQB+AAJMAAthc3Nl" +
+            "dFBhcmFtc3QALkxjb20vYWxnb3JhbmQvYWxnb3Nkay90cmFuc2FjdGlvbi9Bc3NldFBhcmFtcztMAA1hc3NldFJlY2VpdmVycQB+AAVMAAth" +
+            "c3NldFNlbmRlcnEAfgAFTAANYm94UmVmZXJlbmNlc3EAfgABTAARY2xlYXJTdGF0ZVByb2dyYW1xAH4ABEwAEGNsb3NlUmVtYWluZGVyVG9x" +
+            "AH4ABUwACmV4dHJhUGFnZXNxAH4AA0wAA2ZlZXEAfgACTAAKZmlyc3RWYWxpZHEAfgACTAALZm9yZWlnbkFwcHNxAH4AAUwADWZvcmVpZ25B" +
+            "c3NldHNxAH4AAUwADGZyZWV6ZVRhcmdldHEAfgAFTAALZ2VuZXNpc0hhc2h0ACRMY29tL2FsZ29yYW5kL2FsZ29zZGsvY3J5cHRvL0RpZ2Vz" +
+            "dDtMAAlnZW5lc2lzSUR0ABJMamF2YS9sYW5nL1N0cmluZztMABFnbG9iYWxTdGF0ZVNjaGVtYXQAKExjb20vYWxnb3JhbmQvYWxnb3Nkay9s" +
+            "b2dpYy9TdGF0ZVNjaGVtYTtMAAVncm91cHEAfgAHTAAPaGVhcnRiZWF0RmllbGRzdAA1TGNvbS9hbGdvcmFuZC9hbGdvc2RrL3RyYW5zYWN0" +
+            "aW9uL0hlYXJ0YmVhdFR4bkZpZWxkcztMAAlsYXN0VmFsaWRxAH4AAlsABWxlYXNldAACW0JMABBsb2NhbFN0YXRlU2NoZW1hcQB+AAlbAARu" +
+            "b3RlcQB+AAtMAAxvbkNvbXBsZXRpb250ADtMY29tL2FsZ29yYW5kL2FsZ29zZGsvdHJhbnNhY3Rpb24vVHJhbnNhY3Rpb24kT25Db21wbGV0" +
+            "aW9uO0wACHJlY2VpdmVycQB+AAVMAA1yZWplY3RWZXJzaW9ucQB+AANMAAdyZWtleVRvcQB+AAVMAAtzZWxlY3Rpb25QS3QAKkxjb20vYWxn" +
+            "b3JhbmQvYWxnb3Nkay9jcnlwdG8vVlJGUHVibGljS2V5O0wABnNlbmRlcnEAfgAFTAAKc3RhdGVQcm9vZnQAD0xqYXZhL3V0aWwvTWFwO0wA" +
+            "DXN0YXRlUHJvb2ZLZXl0ACxMY29tL2FsZ29yYW5kL2FsZ29zZGsvY3J5cHRvL01lcmtsZVZlcmlmaWVyO0wAEXN0YXRlUHJvb2ZNZXNzYWdl" +
+            "cQB+AA5MAA5zdGF0ZVByb29mVHlwZXQAE0xqYXZhL2xhbmcvSW50ZWdlcjtMAAR0eXBldAAzTGNvbS9hbGdvcmFuZC9hbGdvc2RrL3RyYW5z" +
+            "YWN0aW9uL1RyYW5zYWN0aW9uJFR5cGU7TAAJdm90ZUZpcnN0cQB+AAJMAA92b3RlS2V5RGlsdXRpb25xAH4AAkwACHZvdGVMYXN0cQB+AAJM" +
+            "AAZ2b3RlUEt0ADRMY29tL2FsZ29yYW5kL2FsZ29zZGsvY3J5cHRvL1BhcnRpY2lwYXRpb25QdWJsaWNLZXk7TAAJeGZlckFzc2V0cQB+AAJ4" +
+            "cAAAc3IAE2phdmEudXRpbC5BcnJheUxpc3R4gdIdmcdhnQMAAUkABHNpemV4cAAAAAB3BAAAAAB4c3EAfgAUAAAAAHcEAAAAAHhzcgAUamF2" +
+            "YS5tYXRoLkJpZ0ludGVnZXKM/J8fqTv7HQMABkkACGJpdENvdW50SQAJYml0TGVuZ3RoSQATZmlyc3ROb256ZXJvQnl0ZU51bUkADGxvd2Vz" +
+            "dFNldEJpdEkABnNpZ251bVsACW1hZ25pdHVkZXEAfgALeHIAEGphdmEubGFuZy5OdW1iZXKGrJUdC5TgiwIAAHhw///////////////+////" +
+            "/gAAAAF1cgACW0Ks8xf4BghU4AIAAHhwAAAAAhOIeHNxAH4AFAAAAAB3BAAAAAB4c3IADmphdmEubGFuZy5Mb25nO4vkkMyPI98CAAFKAAV2" +
+            "YWx1ZXhxAH4AGAAAAAAAAAAAcHNxAH4AF////////////////v////4AAAAAdXEAfgAaAAAAAHhzcgAjY29tLmFsZ29yYW5kLmFsZ29zZGsu" +
+            "Y3J5cHRvLkFkZHJlc3PHBogIk9kt2QIAAVsABWJ5dGVzcQB+AAt4cHVxAH4AGgAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+            "AHEAfgAfcQB+AB9zcgAsY29tLmFsZ29yYW5kLmFsZ29zZGsudHJhbnNhY3Rpb24uQXNzZXRQYXJhbXML0UYkd2wxCAIAC1oAEmFzc2V0RGVm" +
+            "YXVsdEZyb3plbkwADWFzc2V0Q2xhd2JhY2txAH4ABUwADWFzc2V0RGVjaW1hbHNxAH4AEEwAC2Fzc2V0RnJlZXplcQB+AAVMAAxhc3NldE1h" +
+            "bmFnZXJxAH4ABUwACWFzc2V0TmFtZXEAfgAITAAMYXNzZXRSZXNlcnZlcQB+AAVMAAphc3NldFRvdGFscQB+AAJMAA1hc3NldFVuaXROYW1l" +
+            "cQB+AAhbAAxtZXRhZGF0YUhhc2hxAH4AC0wAA3VybHEAfgAIeHAAc3EAfgAhdXEAfgAaAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+            "AAAAAAAAc3IAEWphdmEubGFuZy5JbnRlZ2VyEuKgpPeBhzgCAAFJAAV2YWx1ZXhxAH4AGAAAAABzcQB+ACF1cQB+ABoAAAAgAAAAAAAAAAAA" +
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAABzcQB+ACF1cQB+ABoAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB0AABzcQB+ACF1" +
+            "cQB+ABoAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABxAH4AH3EAfgAucHEAfgAuc3EAfgAhdXEAfgAaAAAAIAAAAAAAAAAA" +
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc3EAfgAhdXEAfgAaAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc3EAfgAUAAAA" +
+            "AHcEAAAAAHhwc3EAfgAhdXEAfgAaAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAcQB+AB5zcQB+ABf///////////////7/" +
+            "///+AAAAAXVxAH4AGgAAAAID6HhzcQB+ABf///////////////7////+AAAAAXVxAH4AGgAAAAID6HhzcQB+ABQAAAAAdwQAAAAAeHNxAH4A" +
+            "FAAAAAB3BAAAAAB4c3EAfgAhdXEAfgAaAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc3IAImNvbS5hbGdvcmFuZC5hbGdv" +
+            "c2RrLmNyeXB0by5EaWdlc3T3NmkT5MIcRAIAAVsABWJ5dGVzcQB+AAt4cHVxAH4AGgAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+            "AAAAAHEAfgAuc3IAJmNvbS5hbGdvcmFuZC5hbGdvc2RrLmxvZ2ljLlN0YXRlU2NoZW1hkR3lO10Uj1QCAAJMAAxudW1CeXRlU2xpY2VxAH4A" +
+            "AkwAB251bVVpbnRxAH4AAnhwcQB+AB9xAH4AH3NxAH4AQHVxAH4AGgAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHNyADNj" +
+            "b20uYWxnb3JhbmQuYWxnb3Nkay50cmFuc2FjdGlvbi5IZWFydGJlYXRUeG5GaWVsZHPiu9Fjb5CZNAIABUwACWhiQWRkcmVzc3EAfgAFTAAN" +
+            "aGJLZXlEaWx1dGlvbnEAfgACTAAHaGJQcm9vZnQAMUxjb20vYWxnb3JhbmQvYWxnb3Nkay90cmFuc2FjdGlvbi9IZWFydGJlYXRQcm9vZjtb" +
+            "AAZoYlNlZWRxAH4AC0wACGhiVm90ZUlEcQB+ABJ4cHNxAH4AIXVxAH4AGgAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHEA" +
+            "fgAfc3IAL2NvbS5hbGdvcmFuZC5hbGdvc2RrLnRyYW5zYWN0aW9uLkhlYXJ0YmVhdFByb29mxvDFoHAy9X8CAAVMAAJwa3QALkxjb20vYWxn" +
+            "b3JhbmQvYWxnb3Nkay9jcnlwdG8vRWQyNTUxOVB1YmxpY0tleTtMAAZwazFTaWd0ACdMY29tL2FsZ29yYW5kL2FsZ29zZGsvY3J5cHRvL1Np" +
+            "Z25hdHVyZTtMAANwazJxAH4ATUwABnBrMlNpZ3EAfgBOTAADc2lncQB+AE54cHNyACxjb20uYWxnb3JhbmQuYWxnb3Nkay5jcnlwdG8uRWQy" +
+            "NTUxOVB1YmxpY0tledAoXvZzT7wOAgABWwAFYnl0ZXNxAH4AC3hwdXEAfgAaAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+            "c3IAJWNvbS5hbGdvcmFuZC5hbGdvc2RrLmNyeXB0by5TaWduYXR1cmWxz8JS+AWquQIAAVsABWJ5dGVzcQB+AAt4cHVxAH4AGgAAAEAAAAAA" +
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc3EAfgBQdXEAfgAaAAAAIAAAAAAA" +
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc3EAfgBTdXEAfgAaAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABzcQB+AFN1cQB+ABoAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHVxAH4AGgAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHNyADJjb20uYWxnb3Jh" +
+            "bmQuYWxnb3Nkay5jcnlwdG8uUGFydGljaXBhdGlvblB1YmxpY0tleaxtQrKEeLGNAgABWwAFYnl0ZXNxAH4AC3hwdXEAfgAaAAAAIAAAAAAA" +
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc3EAfgAX///////////////+/////gAAAAF1cQB+ABoAAAACB9B4cHNxAH4AQ3EAfgAfcQB+" +
+            "AB9wfnIAOWNvbS5hbGdvcmFuZC5hbGdvc2RrLnRyYW5zYWN0aW9uLlRyYW5zYWN0aW9uJE9uQ29tcGxldGlvbgAAAAAAAAAAEgAAeHIADmph" +
+            "dmEubGFuZy5FbnVtAAAAAAAAAAASAAB4cHQABk5vT3BPQ3NxAH4AIXVxAH4AGgAAACCqmeVIUxnIzyjEAyWBNIZDypYcciMREEFq/4SRoixg" +
+            "znEAfgAec3EAfgAhdXEAfgAaAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc3IAKGNvbS5hbGdvcmFuZC5hbGdvc2RrLmNy" +
+            "eXB0by5WUkZQdWJsaWNLZXmj6dITUByOCgIAAVsABWJ5dGVzcQB+AAt4cHVxAH4AGgAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+            "AAAAAHNxAH4AIXVxAH4AGgAAACC4cLlonsI9e6+hsIDHA4adj3sRuWX7Q92Rba1IfDcWO3BzcgAqY29tLmFsZ29yYW5kLmFsZ29zZGsuY3J5" +
+            "cHRvLk1lcmtsZVZlcmlmaWVyieN8cIo9lXkCAAFbAAVieXRlc3EAfgALeHB1cQB+ABoAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHBwfnIAMWNvbS5hbGdvcmFuZC5hbGdvc2RrLnRyYW5zYWN0aW9uLlRyYW5z" +
+            "YWN0aW9uJFR5cGUAAAAAAAAAABIAAHhxAH4AZHQAB1BheW1lbnRxAH4AH3EAfgAfcQB+AB9zcQB+AF11cQB+ABoAAAAgAAAAAAAAAAAAAAAA" +
+            "AAAAAAAAAAAAAAAAAAAAAAAAAABxAH4AHw==";
+
+    @Test
+    public void testReadsTransactionJavaSerializedByEarlierVersion() throws Exception {
+        Transaction expected = Transaction.PaymentTransactionBuilder()
+                .sender(new Address("XBYLS2E6YI6XXL5BWCAMOA4GTWHXWENZMX5UHXMRNWWUQ7BXCY5WC5TEPA"))
+                .receiver(new Address("VKM6KSCTDHEM6KGEAMSYCNEGIPFJMHDSEMIRAQLK76CJDIRMMDHKAIRMFQ"))
+                .amount(5000)
+                .flatFee(1000)
+                .firstValid(1000)
+                .lastValid(2000)
+                .genesisHash(new byte[32])
+                .build();
+
+        Transaction actual;
+        try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(
+                Base64.getDecoder().decode(JAVA_SERIALIZED_PAYMENT)))) {
+            actual = (Transaction) in.readObject();
+        }
+
+        assertEqual(actual, expected);
+        assertThat(actual.heartbeatFields.hbChallengeDiscount).isFalse();
     }
 }
