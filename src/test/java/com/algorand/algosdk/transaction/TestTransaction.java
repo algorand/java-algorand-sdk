@@ -1073,6 +1073,25 @@ public class TestTransaction {
         assertThat(decoded).isNotEqualTo(plain);
     }
 
+    @Test
+    public void testHeartbeatFiveArgumentByteConstructor() throws Exception {
+        byte[] address = new byte[32];
+        byte[] seed = new byte[32];
+        byte[] voteID = new byte[32];
+        address[0] = 1;
+        seed[0] = 2;
+        voteID[0] = 3;
+
+        HeartbeatTxnFields fields = new HeartbeatTxnFields(
+                address, new HeartbeatProof(), seed, voteID, BigInteger.valueOf(100));
+        HeartbeatTxnFields withNullDiscount = new HeartbeatTxnFields(
+                address, new HeartbeatProof(), seed, voteID, BigInteger.valueOf(100), null);
+        byte[] encoded = Encoder.encodeToMsgPack(fields);
+        assertThat(fields.hbChallengeDiscount).isFalse();
+        assertThat(encoded).isEqualTo(Encoder.encodeToMsgPack(withNullDiscount));
+        assertThat(Encoder.decodeFromMsgPack(encoded, HeartbeatTxnFields.class)).isEqualTo(fields);
+    }
+
     @Nested
     class TestFees {
         @Test

@@ -64,6 +64,17 @@ public class HeartbeatTxnFields implements Serializable {
         this.hbChallengeDiscount = hbChallengeDiscount;
     }
 
+    // Kept for source and binary compatibility; Jackson uses the constructor below
+    public HeartbeatTxnFields(
+            byte[] hbAddress,
+            HeartbeatProof hbProof,
+            byte[] hbSeed,
+            byte[] hbVoteID,
+            BigInteger hbKeyDilution
+    ) {
+        this(hbAddress, hbProof, hbSeed, hbVoteID, hbKeyDilution, null);
+    }
+
     @JsonCreator
     public HeartbeatTxnFields(
             @JsonProperty("a") byte[] hbAddress,

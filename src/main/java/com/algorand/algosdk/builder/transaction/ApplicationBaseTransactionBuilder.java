@@ -30,6 +30,7 @@ public abstract class ApplicationBaseTransactionBuilder<T extends ApplicationBas
     /**
      * Represents a locals reference for local state of an account in an app.
      * An appId of 0 refers to the currently executing app.
+     * During app creation, the network rejects an appId of 0 combined with an explicit (non-null, non-zero) address.
      */
     public static class LocalsReference {
         public final Address address;
@@ -242,6 +243,7 @@ public abstract class ApplicationBaseTransactionBuilder<T extends ApplicationBas
      * Locals references allow the transaction to access local state of specific accounts in specific apps.
      *
      * A null or zero (empty) address means the sender; an appId of 0 refers to the currently executing app.
+     * During app creation, the network rejects an appId of 0 combined with an explicit (non-null, non-zero) address.
      * An explicit address, even one equal to the sender, is listed in the access list and uses one of its limited
      * slots; pass a null or zero address for the sender to avoid that.
      *

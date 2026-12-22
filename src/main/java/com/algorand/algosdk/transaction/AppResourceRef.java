@@ -155,6 +155,7 @@ public abstract class AppResourceRef {
     /**
      * Locals reference (account + app).
      * An appId of 0 refers to the currently executing app.
+     * During app creation, the network rejects an appId of 0 combined with an explicit (non-null, non-zero) address.
      * A null or zero (empty) address means the sender.
      */
     public static class LocalsRef extends AppResourceRef {
