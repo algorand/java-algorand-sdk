@@ -152,19 +152,19 @@ public class ResourceRef {
     }
 
     /**
-     * Validate that at most one resource type is set. An empty ResourceRef is
+     * Validate that at most one resource type is set to a non-zero value. An empty ResourceRef is
      * valid: it requests a box I/O quota bump without naming a resource.
      * @throws IllegalStateException if multiple resource types are set
      */
     @JsonIgnore
     public void validate() {
         int setCount = 0;
-        if (address != null) setCount++;
-        if (asset != null) setCount++;
-        if (app != null) setCount++;
-        if (holding != null) setCount++;
-        if (locals != null) setCount++;
-        if (box != null) setCount++;
+        if (!isZero(address)) setCount++;
+        if (!isZero(asset)) setCount++;
+        if (!isZero(app)) setCount++;
+        if (!isZero(holding)) setCount++;
+        if (!isZero(locals)) setCount++;
+        if (!isZero(box)) setCount++;
 
         if (setCount > 1) {
             throw new IllegalStateException("ResourceRef can only have one resource type set");

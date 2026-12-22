@@ -199,6 +199,22 @@ public class TestResourceRef {
 
         assertTrue(ref.isEmpty());
         assertDoesNotThrow(ref::validate);
+        assertDoesNotThrow(() -> new ResourceRef().validate());
+    }
+
+    @Test
+    public void testValidateIgnoresZeroValues() throws Exception {
+        // Zero values are not encoded, so they do not count as a set resource type
+        for (ResourceRef ref : new ResourceRef[]{
+                ResourceRef.forEmpty(),
+                Encoder.decodeFromMsgPack(new byte[]{(byte) 0x80}, ResourceRef.class)}) {
+            ref.asset = 6L;
+            assertDoesNotThrow(ref::validate);
+            assertEquals("81a17306", hex(Encoder.encodeToMsgPack(ref)));
+
+            ref.app = 7L;
+            assertThrows(IllegalStateException.class, ref::validate);
+        }
     }
 
     @Test
