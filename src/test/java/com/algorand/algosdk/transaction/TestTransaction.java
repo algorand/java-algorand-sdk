@@ -1047,6 +1047,24 @@ public class TestTransaction {
     }
 
     @Test
+    public void testZeroFeeSurvivesDecoding() throws Exception {
+        Transaction tx = Transaction.PaymentTransactionBuilder()
+                .sender(DEFAULT_ACCOUNT.getAddress())
+                .receiver(DEFAULT_ACCOUNT.getAddress())
+                .amount(1)
+                .flatFee(0)
+                .firstValid(1)
+                .lastValid(10)
+                .genesisHash(new byte[32])
+                .build();
+        byte[] encoded = Encoder.encodeToMsgPack(tx);
+
+        Transaction decoded = Encoder.decodeFromMsgPack(encoded, Transaction.class);
+        assertThat(decoded.fee).isEqualTo(BigInteger.ZERO);
+        assertThat(Encoder.encodeToMsgPack(decoded)).isEqualTo(encoded);
+    }
+
+    @Test
     public void testHeartbeatChallengeDiscountRoundTrip() throws Exception {
         // The plain golden is the "hb" map from testDeserializationHeartbeats. The discounted golden is that heartbeat
         // with HbChallengeDiscount = true, as encoded by go-algorand-sdk's msgpack.Encode(types.HeartbeatTxnFields)
