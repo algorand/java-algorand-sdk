@@ -81,9 +81,13 @@ public abstract class ApplicationBaseTransactionBuilder<T extends ApplicationBas
                 }
             }
 
-            // Collection order is a cross-SDK contract (py/js): accounts,
-            // assets, apps, holdings, locals, boxes. Reordering changes the
-            // encoded bytes and therefore TxIDs and group IDs.
+            // References are collected in the same category order as the other
+            // SDKs: accounts, assets, apps, holdings, locals, boxes. Reordering
+            // changes the encoded bytes and therefore TxIDs and group IDs.
+            // The resulting lists are not always byte-identical across SDKs:
+            // for locals, py and go list a missing app before a missing address
+            // (this SDK and js list the address first), and the other SDKs
+            // collapse repeated zero asset or app ids into one empty reference.
             if (foreignAssets != null && !foreignAssets.isEmpty()) {
                 for (Long assetId : foreignAssets) {
                     allRefs.add(AppResourceRef.forAsset(assetId));
@@ -159,6 +163,10 @@ public abstract class ApplicationBaseTransactionBuilder<T extends ApplicationBas
 
     /**
      * ApplicationArgs lists some transaction-specific arguments accessible from application logic.
+     *
+     * Argument bytes beyond the network's fee-free allowance (currently 2048 in total across all arguments) incur a
+     * per-byte fee surcharge enforced by the node, which fee-per-byte pricing may underpay - use simulate to determine
+     * the required fee.
      */
     public T args(List<byte[]> args) {
         this.applicationArgs = args;
@@ -167,6 +175,10 @@ public abstract class ApplicationBaseTransactionBuilder<T extends ApplicationBas
 
     /**
      * ApplicationArgs lists some transaction-specific arguments accessible from application logic.
+     *
+     * Argument bytes beyond the network's fee-free allowance (currently 2048 in total across all arguments) incur a
+     * per-byte fee surcharge enforced by the node, which fee-per-byte pricing may underpay - use simulate to determine
+     * the required fee.
      *
      * @param args List of Base64 encoded strings.
      */
@@ -214,6 +226,8 @@ public abstract class ApplicationBaseTransactionBuilder<T extends ApplicationBas
      * Holdings references allow the transaction to access asset balances of specific accounts.
      *
      * A null or zero (empty) address means the sender.
+     * An explicit address, even one equal to the sender, is listed in the access list and uses one of its limited
+     * slots; pass a null or zero address for the sender to avoid that.
      *
      * Note: Holdings references are only available when useAccess=true as they cannot be
      * represented in legacy transaction format.
@@ -228,6 +242,8 @@ public abstract class ApplicationBaseTransactionBuilder<T extends ApplicationBas
      * Locals references allow the transaction to access local state of specific accounts in specific apps.
      *
      * A null or zero (empty) address means the sender; an appId of 0 refers to the currently executing app.
+     * An explicit address, even one equal to the sender, is listed in the access list and uses one of its limited
+     * slots; pass a null or zero address for the sender to avoid that.
      *
      * Note: Locals references are only available when useAccess=true as they cannot be
      * represented in legacy transaction format.

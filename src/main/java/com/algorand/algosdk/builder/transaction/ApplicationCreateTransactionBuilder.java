@@ -73,6 +73,10 @@ public class ApplicationCreateTransactionBuilder<T extends  ApplicationCreateTra
      * extraPages allows you to rent extra program pages for the application. Each extra page grants 2048 extra
      * bytes of program size available to the approval and clear state programs. The value set at creation may later be changed by an
      * application update. It must be a non-negative integer; the maximum (currently 7) is enforced by the network.
+     *
+     * Program bytes beyond the network's fee-free allowance (currently 8192 for the approval and clear state programs
+     * combined) incur a per-byte fee surcharge enforced by the node, which fee-per-byte pricing may underpay - use
+     * simulate to determine the required fee.
      */
     @Override
     public T extraPages(Long extraPages) {

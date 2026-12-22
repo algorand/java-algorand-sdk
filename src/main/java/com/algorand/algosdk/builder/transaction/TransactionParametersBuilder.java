@@ -88,6 +88,11 @@ public abstract class TransactionParametersBuilder<T extends TransactionParamete
     /**
      * Set the fee per bytes value. This value is multiplied by the estimated size of the transaction to reach a final transaction fee, or 1000, whichever is higher.
      * This field cannot be combined with flatFee.
+     *
+     * This may underpay: the node adds a per-byte surcharge for notes, application arguments, application programs and
+     * logic signatures beyond their fee-free allowances (for logic signatures, currently 1000 program bytes and 1000
+     * argument bytes per transaction, each pooled across the group), and the size estimate does not include a logic
+     * signature. In those cases use simulate to determine the required fee, and set it with flatFee.
      * @param fee The fee per byte.
      * @return This builder.
      */
@@ -99,6 +104,11 @@ public abstract class TransactionParametersBuilder<T extends TransactionParamete
     /**
      * Set the fee per bytes value. This value is multiplied by the estimated size of the transaction to reach a final transaction fee, or 1000, whichever is higher.
      * This field cannot be combined with flatFee.
+     *
+     * This may underpay: the node adds a per-byte surcharge for notes, application arguments, application programs and
+     * logic signatures beyond their fee-free allowances (for logic signatures, currently 1000 program bytes and 1000
+     * argument bytes per transaction, each pooled across the group), and the size estimate does not include a logic
+     * signature. In those cases use simulate to determine the required fee, and set it with flatFee.
      * @param fee The fee per byte.
      * @return This builder.
      */
@@ -111,6 +121,11 @@ public abstract class TransactionParametersBuilder<T extends TransactionParamete
     /**
      * Set the fee per bytes value. This value is multiplied by the estimated size of the transaction to reach a final transaction fee, or 1000, whichever is higher.
      * This field cannot be combined with flatFee.
+     *
+     * This may underpay: the node adds a per-byte surcharge for notes, application arguments, application programs and
+     * logic signatures beyond their fee-free allowances (for logic signatures, currently 1000 program bytes and 1000
+     * argument bytes per transaction, each pooled across the group), and the size estimate does not include a logic
+     * signature. In those cases use simulate to determine the required fee, and set it with flatFee.
      * @param fee The fee per byte.
      * @return This builder.
      */
