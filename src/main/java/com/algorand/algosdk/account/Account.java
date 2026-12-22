@@ -190,6 +190,9 @@ public class Account {
 
     /**
      * Sign a transaction with this account, replacing the fee with the given feePerByte.
+     *
+     * This may underpay, see {@link #setFeeByFeePerByte(Transaction, BigInteger)}. In those cases set the required fee on
+     * the transaction, and sign it with {@link #signTransaction(Transaction)}, which does not change the fee.
      * @param tx transaction to sign
      * @param feePerByte fee per byte, often returned as a suggested fee
      * @return a signed transaction
@@ -222,6 +225,8 @@ public class Account {
 
     /**
      * Sets the transaction fee according to suggestedFeePerByte * estimateTxSize.
+     *
+     * This may underpay, see {@link #setFeeByFeePerByte(Transaction, BigInteger)}.
      * @param tx transaction to populate fee field
      * @param suggestedFeePerByte suggestedFee given by network
      * @throws NoSuchAlgorithmException could not estimate tx encoded size.
@@ -232,6 +237,12 @@ public class Account {
 
     /**
      * Sets the transaction fee according to suggestedFeePerByte * estimateTxSize.
+     *
+     * This may underpay: the node adds a per-byte surcharge for notes, application arguments, application programs and
+     * logic signature programs beyond their fee-free allowances, and the size estimate assumes a single ed25519
+     * signature, see {@link #estimatedEncodedSize(Transaction)}. In those cases use simulate to determine the required
+     * fee, and set it on the transaction instead of calling this method, for example with
+     * {@link com.algorand.algosdk.builder.transaction.TransactionParametersBuilder#flatFee(BigInteger)}.
      * @param tx transaction to populate fee field
      * @param suggestedFeePerByte suggestedFee given by network
      * @throws NoSuchAlgorithmException could not estimate tx encoded size.
@@ -254,6 +265,9 @@ public class Account {
     /**
      * EstimateEncodedSize returns the estimated encoded size of the transaction including the signature.
      * This function is useful for calculating the fee from suggested fee per byte.
+     *
+     * The estimate assumes a single ed25519 signature, so it does not cover the size of a multisig or logic signature.
+     * A fee calculated from it may underpay, see {@link #setFeeByFeePerByte(Transaction, BigInteger)}.
      * @return an estimated byte size for the transaction.
      */
     public static BigInteger estimatedEncodedSize(Transaction tx) throws NoSuchAlgorithmException {
