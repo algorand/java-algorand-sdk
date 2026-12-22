@@ -23,6 +23,12 @@ public class AccessConverter {
      * Only a null or zero (empty) address means the sender (index 0); an explicit
      * address, including the sender's own, is listed and referenced by index.
      *
+     * The result is ordered by pass, not by input order: standalone address,
+     * asset and app references are collected in a first pass (preserving their
+     * relative input order), then holdings, locals, boxes and empty references in
+     * a second pass, matching the builder category order. Returned indices refer
+     * to positions in the resulting list.
+     *
      * @param appRefs High-level resource references
      * @param sender Transaction sender (unused; kept for API stability)
      * @param currentAppId Current application ID (used for index 0 app references)

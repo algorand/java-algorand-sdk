@@ -356,7 +356,9 @@ public class Account {
      * mergeMultisigTransactions merges the given (partially) signed multisig transactions.
      * An auth address equal to the transaction sender means "not rekeyed": it is treated as absent, and is left out of
      * the merged transaction because nodes reject it.
-     * @param txs partially signed multisig transactions to merge. They are not mutated.
+     * @param txs partially signed multisig transactions to merge. The merge itself does not modify them, but the result
+     *            reuses the {@code tx}, {@code sig} and {@code lSig} objects of the first one (only the multisig
+     *            subsignatures are copied).
      * @return a merged multisig transaction
      */
     public static SignedTransaction mergeMultisigTransactions(SignedTransaction... txs) {

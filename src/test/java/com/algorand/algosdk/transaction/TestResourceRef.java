@@ -376,6 +376,29 @@ public class TestResourceRef {
         assertEquals(Long.class, ResourceRef.LocalsRef.class.getField("appIndex").getType());
         assertEquals(Long.class, ResourceRef.BoxRef.class.getField("index").getType());
         assertEquals(byte[].class, ResourceRef.BoxRef.class.getField("name").getType());
+
+        // The constructors and factories of released versions must keep their signatures
+        assertNotNull(ResourceRef.class.getConstructor(
+                byte[].class, Long.class, Long.class,
+                ResourceRef.HoldingRef.class, ResourceRef.LocalsRef.class, ResourceRef.BoxRef.class));
+        assertNotNull(ResourceRef.HoldingRef.class.getConstructor(Long.class, Long.class));
+        assertNotNull(ResourceRef.HoldingRef.class.getConstructor(long.class, long.class));
+        assertNotNull(ResourceRef.LocalsRef.class.getConstructor(Long.class, Long.class));
+        assertNotNull(ResourceRef.LocalsRef.class.getConstructor(long.class, long.class));
+        assertNotNull(ResourceRef.BoxRef.class.getConstructor(Long.class, byte[].class));
+        assertNotNull(ResourceRef.BoxRef.class.getConstructor(long.class, byte[].class));
+        assertEquals(ResourceRef.class,
+                ResourceRef.class.getMethod("forAddress", Address.class).getReturnType());
+        assertEquals(ResourceRef.class,
+                ResourceRef.class.getMethod("forAsset", long.class).getReturnType());
+        assertEquals(ResourceRef.class,
+                ResourceRef.class.getMethod("forApp", long.class).getReturnType());
+        assertEquals(ResourceRef.class,
+                ResourceRef.class.getMethod("forHolding", ResourceRef.HoldingRef.class).getReturnType());
+        assertEquals(ResourceRef.class,
+                ResourceRef.class.getMethod("forLocals", ResourceRef.LocalsRef.class).getReturnType());
+        assertEquals(ResourceRef.class,
+                ResourceRef.class.getMethod("forBox", ResourceRef.BoxRef.class).getReturnType());
     }
 
     @Test
