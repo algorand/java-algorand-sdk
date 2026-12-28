@@ -1,6 +1,6 @@
 package com.algorand.algosdk.mnemonic;
 
-import com.algorand.algosdk.crypto.PQSignature;
+import com.algorand.algosdk.crypto.SaltedKeySignature;
 import com.algorand.algosdk.util.CryptoProvider;
 import com.algorand.algosdk.util.Digester;
 
@@ -104,13 +104,13 @@ public class Mnemonic {
      * SHA-512/256("PQK" + scheme + key), where key is the 32-byte value the
      * mnemonic decodes to.
      * @param mnemonicStr words delimited by MNEMONIC_DELIM
-     * @param scheme 2-byte scheme identifier (e.g. {@link PQSignature#falcon1024Scheme()})
+     * @param scheme 2-byte scheme identifier (e.g. {@link SaltedKeySignature#falcon1024Scheme()})
      * @return 32 byte post-quantum key seed
      * @throws IllegalArgumentException if the scheme is not exactly 2 bytes
      */
     public static byte[] toPQSeed(String mnemonicStr, byte[] scheme) throws GeneralSecurityException {
-        if (scheme == null || scheme.length != PQSignature.SCHEME_LEN_BYTES) {
-            throw new IllegalArgumentException("post-quantum scheme must be " + PQSignature.SCHEME_LEN_BYTES +
+        if (scheme == null || scheme.length != SaltedKeySignature.SCHEME_LEN_BYTES) {
+            throw new IllegalArgumentException("post-quantum scheme must be " + SaltedKeySignature.SCHEME_LEN_BYTES +
                     " bytes, got " + (scheme == null ? "null" : scheme.length));
         }
         byte[] key = toKey(mnemonicStr);

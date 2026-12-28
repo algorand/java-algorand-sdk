@@ -4,7 +4,7 @@ import com.algorand.algosdk.account.Account;
 import com.algorand.algosdk.account.LogicSigAccount;
 import com.algorand.algosdk.mnemonic.Mnemonic;
 import com.algorand.algosdk.signer.Falcon1024AlgorandSigner;
-import com.algorand.algosdk.signer.PQAlgorandSigner;
+import com.algorand.algosdk.signer.SaltedKeyAlgorandSigner;
 import com.algorand.algosdk.signer.RawSigner;
 import com.algorand.algosdk.transaction.SignedTransaction;
 import com.algorand.algosdk.transaction.Transaction;
@@ -64,13 +64,13 @@ public class TestPQ {
         JsonNode kat = load("lsig_address_kat.json");
         int cases = 0;
         for (JsonNode c : kat.get("edwards25519_decode_cases")) {
-            assertThat(PQAddress.isEd25519Point(hex(c.get("encoding_hex").asText())))
+            assertThat(SaltedAddress.isEd25519Point(hex(c.get("encoding_hex").asText())))
                     .as("point check mismatch for %s", c.get("name").asText())
                     .isEqualTo(c.get("decodes_to_edwards25519_point").asBoolean());
             cases++;
         }
         for (JsonNode c : kat.get("lsig_derivation").get("counter_cases")) {
-            assertThat(PQAddress.isEd25519Point(hex(c.get("address_hex").asText())))
+            assertThat(SaltedAddress.isEd25519Point(hex(c.get("address_hex").asText())))
                     .as("point check mismatch for counter %d", c.get("counter").asInt())
                     .isEqualTo(c.get("decodes_to_edwards25519_point").asBoolean());
             cases++;
@@ -80,9 +80,9 @@ public class TestPQ {
 
     @Test
     public void testWrongLengthIsNotAPoint() {
-        assertThat(PQAddress.isEd25519Point(new byte[31])).isFalse();
-        assertThat(PQAddress.isEd25519Point(new byte[33])).isFalse();
-        assertThat(PQAddress.isEd25519Point(null)).isFalse();
+        assertThat(SaltedAddress.isEd25519Point(new byte[31])).isFalse();
+        assertThat(SaltedAddress.isEd25519Point(new byte[33])).isFalse();
+        assertThat(SaltedAddress.isEd25519Point(null)).isFalse();
     }
 
     /* address derivation */
@@ -90,7 +90,7 @@ public class TestPQ {
     @Test
     public void testAddressMatchesGoAlgorandFixture() throws Exception {
         JsonNode fx = load("pqMnemonic.json");
-        PQAddress derived = PQAddress.derive(PQSignature.falcon1024Scheme(), b64(fx.get("publicKey")));
+        SaltedAddress derived = SaltedAddress.derive(SaltedKeySignature.falcon1024Scheme(), b64(fx.get("publicKey")));
         assertThat(derived.getAddress().encodeAsString()).isEqualTo(fx.get("address").asText());
         assertThat(derived.getSalt()).isBetween(0, 255);
     }
@@ -100,7 +100,7 @@ public class TestPQ {
         // A PQ-derived address is a normal 58-char Algorand address that
         // round-trips through decode/encode.
         JsonNode fx = load("pqMnemonic.json");
-        Address address = PQAddress.derive(PQSignature.falcon1024Scheme(), b64(fx.get("publicKey"))).getAddress();
+        Address address = SaltedAddress.derive(SaltedKeySignature.falcon1024Scheme(), b64(fx.get("publicKey"))).getAddress();
         String encoded = address.encodeAsString();
         assertThat(encoded).hasSize(58);
         assertThat(new Address(encoded)).isEqualTo(address);
@@ -109,7 +109,7 @@ public class TestPQ {
     @Test
     public void testSchemeLengthValidation() {
         for (byte[] bad : new byte[][]{new byte[0], new byte[1], new byte[3], null}) {
-            assertThatThrownBy(() -> PQAddress.derive(bad, new byte[32]))
+            assertThatThrownBy(() -> SaltedAddress.derive(bad, new byte[32]))
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("scheme");
         }
@@ -123,22 +123,22 @@ public class TestPQ {
         // is deterministic.
         byte[] scheme = "x1".getBytes(StandardCharsets.UTF_8);
         byte[] publicKey = {(byte) 0xAB, (byte) 0xCD, (byte) 0xEF};
-        PQAddress first = PQAddress.derive(scheme, publicKey);
-        PQAddress again = PQAddress.derive(scheme, publicKey);
+        SaltedAddress first = SaltedAddress.derive(scheme, publicKey);
+        SaltedAddress again = SaltedAddress.derive(scheme, publicKey);
         assertThat(first.getAddress()).isEqualTo(again.getAddress());
         assertThat(first.getSalt()).isEqualTo(again.getSalt());
     }
 
     @Test
     public void testNonzeroSaltDerivationAndWire() throws Exception {
-        byte[] scheme = PQSignature.falcon1024Scheme();
+        byte[] scheme = SaltedKeySignature.falcon1024Scheme();
         // find a public key whose salt-0 candidate lands ON the curve, forcing
         // salt>0, and check the salt is genuinely the canonical (lowest) one
         byte[] pk = null;
         int salt = 0;
         for (int i = 1; i < 2000 && pk == null; i++) {
             byte[] candidate = Encoder.encodeUintToBytes(BigInteger.valueOf(i), 32);
-            PQAddress derived = PQAddress.derive(scheme, candidate);
+            SaltedAddress derived = SaltedAddress.derive(scheme, candidate);
             if (derived.getSalt() > 0) {
                 pk = candidate;
                 salt = derived.getSalt();
@@ -149,7 +149,7 @@ public class TestPQ {
         // the chosen salt is genuinely the LOWEST off-curve salt
         for (int lower = 0; lower <= salt; lower++) {
             byte[] preimage = concat("PQA".getBytes(StandardCharsets.UTF_8), scheme, new byte[]{(byte) lower}, pk);
-            boolean onCurve = PQAddress.isEd25519Point(Digester.digest(preimage));
+            boolean onCurve = SaltedAddress.isEd25519Point(Digester.digest(preimage));
             assertThat(onCurve).isEqualTo(lower < salt);
         }
         // end-to-end: the nonzero salt threads into the wire "slt" field
@@ -159,7 +159,7 @@ public class TestPQ {
         byte[] blob = Encoder.encodeToMsgPack(signer.signTxnGroup(new Transaction[]{txn}, new int[]{0})[0]);
         Map<?, ?> raw = Encoder.decodeFromMsgPack(blob, Map.class);
         assertThat(((Map<?, ?>) raw.get("pqsig")).get("slt")).isEqualTo(salt);
-        assertThat(Encoder.decodeFromMsgPack(blob, SignedTransaction.class).pqSig.salt).isEqualTo(salt);
+        assertThat(Encoder.decodeFromMsgPack(blob, SignedTransaction.class).skSig.salt).isEqualTo(salt);
     }
 
     /* mnemonic seed */
@@ -167,13 +167,13 @@ public class TestPQ {
     @Test
     public void testSeedMatchesGoAlgorandFixture() throws Exception {
         JsonNode fx = load("pqMnemonic.json");
-        byte[] seed = Mnemonic.toPQSeed(fx.get("mnemonic").asText(), PQSignature.falcon1024Scheme());
+        byte[] seed = Mnemonic.toPQSeed(fx.get("mnemonic").asText(), SaltedKeySignature.falcon1024Scheme());
         assertThat(Encoder.encodeToBase64(seed)).isEqualTo(fx.get("seed").asText());
     }
 
     @Test
     public void testSeedSchemeLengthValidation() throws Exception {
-        // toPQSeed validates the scheme length just like PQAddress.derive.
+        // toPQSeed validates the scheme length just like SaltedAddress.derive.
         String mnemonic = load("pqMnemonic.json").get("mnemonic").asText();
         for (byte[] bad : new byte[][]{new byte[0], new byte[1], new byte[3], null}) {
             assertThatThrownBy(() -> Mnemonic.toPQSeed(mnemonic, bad))
@@ -182,29 +182,29 @@ public class TestPQ {
         }
     }
 
-    /* PQSignature encoding */
+    /* SaltedKeySignature encoding */
 
     @Test
-    public void testPQSignatureRoundtrip() throws Exception {
-        PQSignature pqsig = new PQSignature(
-                PQSignature.falcon1024Scheme(), 3,
+    public void testSaltedKeySignatureRoundtrip() throws Exception {
+        SaltedKeySignature sksig = new SaltedKeySignature(
+                SaltedKeySignature.falcon1024Scheme(), 3,
                 "pk-bytes".getBytes(StandardCharsets.UTF_8),
                 "sig-bytes".getBytes(StandardCharsets.UTF_8));
-        byte[] encoded = Encoder.encodeToMsgPack(pqsig);
-        assertThat(Encoder.decodeFromMsgPack(encoded, PQSignature.class)).isEqualTo(pqsig);
+        byte[] encoded = Encoder.encodeToMsgPack(sksig);
+        assertThat(Encoder.decodeFromMsgPack(encoded, SaltedKeySignature.class)).isEqualTo(sksig);
     }
 
     @Test
     public void testZeroSaltIsOmitted() throws Exception {
-        PQSignature pqsig = new PQSignature(
-                PQSignature.falcon1024Scheme(), 0,
+        SaltedKeySignature sksig = new SaltedKeySignature(
+                SaltedKeySignature.falcon1024Scheme(), 0,
                 "pk".getBytes(StandardCharsets.UTF_8),
                 "sig".getBytes(StandardCharsets.UTF_8));
         @SuppressWarnings("unchecked")
-        Map<String, Object> raw = Encoder.decodeFromMsgPack(Encoder.encodeToMsgPack(pqsig), Map.class);
+        Map<String, Object> raw = Encoder.decodeFromMsgPack(Encoder.encodeToMsgPack(sksig), Map.class);
         assertThat(raw.keySet()).containsExactlyInAnyOrder("pk", "sch", "sig");
         // and it round-trips back to 0
-        assertThat(Encoder.decodeFromMsgPack(Encoder.encodeToMsgPack(pqsig), PQSignature.class).salt).isZero();
+        assertThat(Encoder.decodeFromMsgPack(Encoder.encodeToMsgPack(sksig), SaltedKeySignature.class).salt).isZero();
     }
 
     /* transaction signing against the go-algorand fixtures */
@@ -285,7 +285,7 @@ public class TestPQ {
         SignedTransaction stxn;
         byte[] blob;
         byte[] capturedPreimage;
-        Address pqAddress;
+        Address saltedAddress;
     }
 
     private DelegatedResult runDelegatedFixture(String fixtureName) throws Exception {
@@ -307,7 +307,7 @@ public class TestPQ {
         result.stxn = Account.signLogicsigTransaction(result.lsig, txn);
         result.blob = Encoder.encodeToMsgPack(result.stxn);
         result.capturedPreimage = captured.get();
-        result.pqAddress = signer.getAddress();
+        result.saltedAddress = signer.getAddress();
         return result;
     }
 
@@ -315,10 +315,10 @@ public class TestPQ {
     public void testDelegatedPayment() throws Exception {
         DelegatedResult r = runDelegatedFixture("pqDelegatedPayment.json");
         // Falcon signs the raw preimage "PQProgram" + address + program, built
-        // here independently of bytesToSignPQ so a regression in it cannot hide
+        // here independently of bytesToSignSaltedKey so a regression in it cannot hide
         assertThat(r.capturedPreimage).isEqualTo(concat(
                 "PQProgram".getBytes(StandardCharsets.UTF_8),
-                r.pqAddress.getBytes(),
+                r.saltedAddress.getBytes(),
                 b64(r.fx.get("signer").get("lsig"))));
         assertThat(r.blob).isEqualTo(b64(r.fx.get("stxnBlob")));
         assertThat(r.stxn.authAddr).isEqualTo(new Address());
@@ -403,7 +403,7 @@ public class TestPQ {
     @Test
     public void testSignPQThenEd25519SignRejected() throws Exception {
         // a post-quantum-signed logicsig must reject a subsequent ed25519
-        // secret-key signing, or the pqsig and the sig would both go on the wire
+        // secret-key signing, or the sksig and the sig would both go on the wire
         JsonNode fx = load("pqDelegatedPayment.json");
         byte[] pk = b64(fx.get("signer").get("pqSigner").get("pk"));
         byte[] program = b64(fx.get("signer").get("lsig"));
@@ -418,7 +418,7 @@ public class TestPQ {
     }
 
     @Test
-    public void testLogicsigEqualsDistinguishesPQsig() throws Exception {
+    public void testLogicsigEqualsDistinguishesSKsig() throws Exception {
         JsonNode fx = load("pqDelegatedPayment.json");
         byte[] pk = b64(fx.get("signer").get("pqSigner").get("pk"));
         byte[] program = b64(fx.get("signer").get("lsig"));
@@ -439,7 +439,7 @@ public class TestPQ {
     public void testDecodeDirectFixture() throws Exception {
         JsonNode fx = load("pqPayment.json");
         SignedTransaction stxn = Encoder.decodeFromMsgPack(fx.get("stxnBlob").asText(), SignedTransaction.class);
-        assertThat(Encoder.encodeToBase64(stxn.pqSig.signature)).isEqualTo(fx.get("stxn").get("pqsig").get("sig").asText());
+        assertThat(Encoder.encodeToBase64(stxn.skSig.signature)).isEqualTo(fx.get("stxn").get("pqsig").get("sig").asText());
         assertThat(Encoder.encodeToBase64(Encoder.encodeToMsgPack(stxn))).isEqualTo(fx.get("stxnBlob").asText());
     }
 
@@ -447,8 +447,8 @@ public class TestPQ {
     public void testDecodeDelegatedFixture() throws Exception {
         JsonNode fx = load("pqDelegatedPayment.json");
         SignedTransaction stxn = Encoder.decodeFromMsgPack(fx.get("stxnBlob").asText(), SignedTransaction.class);
-        assertThat(stxn.lSig.pqsig).isNotNull();
-        assertThat(Encoder.encodeToBase64(stxn.lSig.pqsig.signature))
+        assertThat(stxn.lSig.sksig).isNotNull();
+        assertThat(Encoder.encodeToBase64(stxn.lSig.sksig.signature))
                 .isEqualTo(fx.get("stxn").get("lsig").get("pqsig").get("sig").asText());
         assertThat(Encoder.encodeToBase64(Encoder.encodeToMsgPack(stxn))).isEqualTo(fx.get("stxnBlob").asText());
     }
@@ -457,10 +457,10 @@ public class TestPQ {
 
     /** A public key whose canonical salt is greater than zero. */
     private static byte[] keyWithNonzeroCanonicalSalt() throws Exception {
-        byte[] scheme = PQSignature.falcon1024Scheme();
+        byte[] scheme = SaltedKeySignature.falcon1024Scheme();
         for (int i = 1; i < 2000; i++) {
             byte[] candidate = Encoder.encodeUintToBytes(BigInteger.valueOf(i), 32);
-            if (PQAddress.derive(scheme, candidate).getSalt() > 0) {
+            if (SaltedAddress.derive(scheme, candidate).getSalt() > 0) {
                 return candidate;
             }
         }
@@ -469,16 +469,16 @@ public class TestPQ {
 
     @Test
     public void testFromSignatureRejectsANonCanonicalSalt() throws Exception {
-        byte[] scheme = PQSignature.falcon1024Scheme();
+        byte[] scheme = SaltedKeySignature.falcon1024Scheme();
         byte[] pk = keyWithNonzeroCanonicalSalt();
-        PQAddress canonical = PQAddress.derive(scheme, pk);
-        assertThat(PQAddress.fromSignature(new PQSignature(scheme, canonical.getSalt(), pk, DUMMY_FALCON_SIG)))
+        SaltedAddress canonical = SaltedAddress.derive(scheme, pk);
+        assertThat(SaltedAddress.fromSignature(new SaltedKeySignature(scheme, canonical.getSalt(), pk, DUMMY_FALCON_SIG)))
                 .isEqualTo(canonical.getAddress());
 
         // as in js-algorand-sdk and py-algorand-sdk, any other salt is rejected
         LogicsigSignature lsig = new LogicsigSignature(b64(load("pqDelegatedPayment.json").get("signer").get("lsig")));
-        lsig.pqsig = new PQSignature(scheme, canonical.getSalt() - 1, pk, DUMMY_FALCON_SIG);
-        assertThatThrownBy(() -> PQAddress.fromSignature(lsig.pqsig))
+        lsig.sksig = new SaltedKeySignature(scheme, canonical.getSalt() - 1, pk, DUMMY_FALCON_SIG);
+        assertThatThrownBy(() -> SaltedAddress.fromSignature(lsig.sksig))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("canonical salt");
         assertThatThrownBy(() -> new LogicSigAccount(lsig, null).getAddress())
@@ -487,19 +487,19 @@ public class TestPQ {
 
     /* delegated LogicSig safety checks (ported from js-algorand-sdk) */
 
-    /** A self-consistent pqsig over a one-byte key, at that key's canonical salt. */
-    private static PQSignature samplePqsig() throws Exception {
+    /** A self-consistent sksig over a one-byte key, at that key's canonical salt. */
+    private static SaltedKeySignature sampleSksig() throws Exception {
         byte[] pk = new byte[]{1};
-        PQAddress derived = PQAddress.derive(PQSignature.falcon1024Scheme(), pk);
-        return new PQSignature(PQSignature.falcon1024Scheme(), derived.getSalt(), pk, new byte[]{2});
+        SaltedAddress derived = SaltedAddress.derive(SaltedKeySignature.falcon1024Scheme(), pk);
+        return new SaltedKeySignature(SaltedKeySignature.falcon1024Scheme(), derived.getSalt(), pk, new byte[]{2});
     }
 
     @Test
-    public void testRejectsALogicsigCarryingBothAnEd25519SigAndAPqsig() throws Exception {
+    public void testRejectsALogicsigCarryingBothAnEd25519SigAndASksig() throws Exception {
         Transaction txn = Encoder.decodeFromMsgPack(load("pqPayment.json").get("txnBlob").asText(), Transaction.class);
         LogicsigSignature lsig = new LogicsigSignature(PROGRAM);
         lsig.sig = new Signature(new byte[64]);
-        lsig.pqsig = samplePqsig();
+        lsig.sksig = sampleSksig();
 
         assertThat(lsig.sigCount()).isEqualTo(2);
         assertThat(lsig.verify(txn.sender)).isFalse();
@@ -514,8 +514,8 @@ public class TestPQ {
         // constructor -- including the one msgpack decoding uses -- sanity-checks
         // it, so such a LogicSig cannot be built at all.
         byte[] notTeal = "#pragma version 12\nint 1".getBytes(StandardCharsets.UTF_8);
-        PQSignature pqsig = samplePqsig();
-        assertThatThrownBy(() -> new LogicsigSignature(notTeal, null, null, null, null, pqsig))
+        SaltedKeySignature sksig = sampleSksig();
+        assertThatThrownBy(() -> new LogicsigSignature(notTeal, null, null, null, null, sksig))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("not looking like Teal byte code");
 
@@ -532,14 +532,14 @@ public class TestPQ {
     }
 
     @Test
-    public void testRejectsALogicSigAccountWhoseSigKeyContradictsItsPqsig() throws Exception {
+    public void testRejectsALogicSigAccountWhoseSigKeyContradictsItsSksig() throws Exception {
         JsonNode fx = load("pqDelegatedPayment.json");
         byte[] pk = b64(fx.get("signer").get("pqSigner").get("pk"));
         byte[] program = b64(fx.get("signer").get("lsig"));
         Falcon1024AlgorandSigner signer = new Falcon1024AlgorandSigner(pk, bytes -> DUMMY_FALCON_SIG);
         LogicsigSignature lsig = signer.signLogicsig(new LogicsigSignature(program));
 
-        // a pqsig names its own delegating account, so pairing one with an
+        // a sksig names its own delegating account, so pairing one with an
         // ed25519 signing key is contradictory by construction and refused
         assertThatThrownBy(() -> new LogicSigAccount(lsig, new Ed25519PublicKey(new byte[32])))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -549,8 +549,8 @@ public class TestPQ {
     }
 
     @Test
-    public void testBareLogicsigDerivesItsDelegatorFromThePqsig() throws Exception {
-        // Unlike an ed25519 sig, a pqsig identifies its own delegating account, so
+    public void testBareLogicsigDerivesItsDelegatorFromTheSksig() throws Exception {
+        // Unlike an ed25519 sig, a sksig identifies its own delegating account, so
         // a bare LogicSig can authorize a transaction whose sender was rekeyed to
         // that account; sgnr must name the delegating account, not the sender.
         JsonNode fx = load("pqRekeyedDelegatedPayment.json");
@@ -570,27 +570,27 @@ public class TestPQ {
         assertThat(Encoder.encodeToMsgPack(stx)).isEqualTo(b64(fx.get("stxnBlob")));
     }
 
-    /* PQSignature validation and immutability */
+    /* SaltedKeySignature validation and immutability */
 
     @Test
-    public void testPQSignatureRejectsBadSchemeAndSalt() {
+    public void testSaltedKeySignatureRejectsBadSchemeAndSalt() {
         byte[] pk = "pk".getBytes(StandardCharsets.UTF_8);
         for (byte[] bad : new byte[][]{new byte[0], new byte[1], new byte[3]}) {
-            assertThatThrownBy(() -> new PQSignature(bad, 0, pk, pk))
+            assertThatThrownBy(() -> new SaltedKeySignature(bad, 0, pk, pk))
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("scheme");
         }
         for (int bad : new int[]{-1, 256}) {
-            assertThatThrownBy(() -> new PQSignature(PQSignature.falcon1024Scheme(), bad, pk, pk))
+            assertThatThrownBy(() -> new SaltedKeySignature(SaltedKeySignature.falcon1024Scheme(), bad, pk, pk))
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("salt");
         }
         // a blank signature has no scheme at all
-        assertThat(new PQSignature(null, 0, null, null).scheme).isNull();
+        assertThat(new SaltedKeySignature(null, 0, null, null).scheme).isNull();
     }
 
     @Test
-    public void testDecodingToleratesAnUnderivablePqAddress() throws Exception {
+    public void testDecodingToleratesAnUnderivableSaltedAddress() throws Exception {
         // Decoding does not derive the delegating address, so a scheme no address
         // can be derived from still decodes for inspection; the check happens
         // where the address is derived. Ported from py-algorand-sdk's
@@ -604,15 +604,15 @@ public class TestPQ {
             @SuppressWarnings("unchecked")
             Map<String, Object> holder = delegated ? (Map<String, Object>) raw.get("lsig") : raw;
             @SuppressWarnings("unchecked")
-            Map<String, Object> pqsig = (Map<String, Object>) holder.get("pqsig");
-            pqsig.put("sch", badScheme);
+            Map<String, Object> sksig = (Map<String, Object>) holder.get("pqsig");
+            sksig.put("sch", badScheme);
 
             SignedTransaction stx = Encoder.decodeFromMsgPack(Encoder.encodeToMsgPack(raw), SignedTransaction.class);
             assertThat(stx).as("%s decodes", name).isNotNull();
-            final PQSignature decoded = delegated ? stx.lSig.pqsig : stx.pqSig;
+            final SaltedKeySignature decoded = delegated ? stx.lSig.sksig : stx.skSig;
             assertThat(decoded.scheme).isEqualTo(badScheme);
             // ... but no address can be derived from it
-            assertThatThrownBy(() -> PQAddress.fromSignature(decoded))
+            assertThatThrownBy(() -> SaltedAddress.fromSignature(decoded))
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("scheme");
         }
@@ -625,8 +625,8 @@ public class TestPQ {
         byte[] pk = b64(load("pqPayment.json").get("signer").get("pqSigner").get("pk"));
         Falcon1024AlgorandSigner one = new Falcon1024AlgorandSigner(pk, bytes -> DUMMY_FALCON_SIG);
         Falcon1024AlgorandSigner another = new Falcon1024AlgorandSigner(pk, bytes -> new byte[7]);
-        PQAlgorandSigner generic = new PQAlgorandSigner(
-                pk, bytes -> DUMMY_FALCON_SIG, PQSignature.falcon1024Scheme());
+        SaltedKeyAlgorandSigner generic = new SaltedKeyAlgorandSigner(
+                pk, bytes -> DUMMY_FALCON_SIG, SaltedKeySignature.falcon1024Scheme());
 
         // the callback is not part of the identity, the authorized account is
         assertThat(one).isEqualTo(another);
@@ -649,34 +649,34 @@ public class TestPQ {
         // be driven without waiting for a scheme-specific subclass
         byte[] scheme = "x1".getBytes(StandardCharsets.UTF_8);
         byte[] pk = b64(load("pqPayment.json").get("signer").get("pqSigner").get("pk"));
-        PQAlgorandSigner signer = new PQAlgorandSigner(pk, bytes -> DUMMY_FALCON_SIG, scheme);
+        SaltedKeyAlgorandSigner signer = new SaltedKeyAlgorandSigner(pk, bytes -> DUMMY_FALCON_SIG, scheme);
         assertThat(signer.getScheme()).isEqualTo(scheme);
 
-        LogicSigAccount lsa = LogicSigAccount.delegatedPQ(PROGRAM, null, signer);
+        LogicSigAccount lsa = LogicSigAccount.delegatedSaltedKey(PROGRAM, null, signer);
         assertThat(lsa.isDelegated()).isTrue();
         assertThat(lsa.getAddress()).isEqualTo(signer.getAddress());
-        assertThat(lsa.lsig.pqsig.scheme).isEqualTo(scheme);
+        assertThat(lsa.lsig.sksig.scheme).isEqualTo(scheme);
     }
 
     @Test
     public void testSchemeConstantCannotBeMutated() throws Exception {
-        byte[] scheme = PQSignature.falcon1024Scheme();
+        byte[] scheme = SaltedKeySignature.falcon1024Scheme();
         scheme[0] = 'x';
-        assertThat(PQSignature.falcon1024Scheme()).isEqualTo("f1".getBytes(StandardCharsets.UTF_8));
+        assertThat(SaltedKeySignature.falcon1024Scheme()).isEqualTo("f1".getBytes(StandardCharsets.UTF_8));
 
         // and a signature keeps its own copy of the array it was handed
-        byte[] mine = PQSignature.falcon1024Scheme();
-        PQSignature pqsig = new PQSignature(mine, 0, "pk".getBytes(StandardCharsets.UTF_8), DUMMY_FALCON_SIG);
+        byte[] mine = SaltedKeySignature.falcon1024Scheme();
+        SaltedKeySignature sksig = new SaltedKeySignature(mine, 0, "pk".getBytes(StandardCharsets.UTF_8), DUMMY_FALCON_SIG);
         mine[0] = 'x';
-        assertThat(pqsig.scheme).isEqualTo("f1".getBytes(StandardCharsets.UTF_8));
+        assertThat(sksig.scheme).isEqualTo("f1".getBytes(StandardCharsets.UTF_8));
     }
 
     /* wire-format constants */
 
     @Test
     public void testWireFormatConstants() {
-        assertThat(PQSignature.falcon1024Scheme()).isEqualTo("f1".getBytes(StandardCharsets.UTF_8));
-        assertThat(PQSignature.SCHEME_LEN_BYTES).isEqualTo(2);
+        assertThat(SaltedKeySignature.falcon1024Scheme()).isEqualTo("f1".getBytes(StandardCharsets.UTF_8));
+        assertThat(SaltedKeySignature.SCHEME_LEN_BYTES).isEqualTo(2);
     }
 
     private static byte[] concat(byte[]... parts) {

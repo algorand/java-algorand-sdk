@@ -11,7 +11,7 @@ import java.util.Arrays;
 
 /**
  * A serializable post-quantum signature, attached to a transaction or a delegated
- * logic signature. Mirrors the PQSig struct from go-algorand.
+ * logic signature. Mirrors the SaltedKeySig struct from go-algorand.
  * <p>
  * The SDK does not bundle a post-quantum signature implementation: signatures are
  * produced by a caller-supplied {@link com.algorand.algosdk.signer.RawSigner}
@@ -20,7 +20,7 @@ import java.util.Arrays;
  */
 @JsonPropertyOrder(alphabetic = true)
 @JsonInclude(JsonInclude.Include.NON_DEFAULT)
-public class PQSignature implements Serializable {
+public class SaltedKeySignature implements Serializable {
     /**
      * Length in bytes of a post-quantum scheme identifier.
      */
@@ -70,7 +70,7 @@ public class PQSignature implements Serializable {
      * @throws IllegalArgumentException if a non-null scheme is not exactly 2 bytes,
      *         or the salt is outside 0-255
      */
-    public PQSignature(
+    public SaltedKeySignature(
             @JsonProperty("sch") byte[] scheme,
             @JsonProperty("slt") int salt,
             @JsonProperty("pk") byte[] publicKey,
@@ -99,23 +99,23 @@ public class PQSignature implements Serializable {
      * Decoding deliberately does not reject a scheme or salt no address can be
      * derived from, so a malformed or future-scheme signature can still be
      * decoded and inspected; the check happens where an address is actually
-     * derived, in {@link PQAddress}. py-algorand-sdk behaves the same way (see
+     * derived, in {@link SaltedAddress}. py-algorand-sdk behaves the same way (see
      * its test_decoding_tolerates_an_underivable_pq_address); js-algorand-sdk
      * instead refuses such a blob outright.
      */
     @JsonCreator
-    static PQSignature fromWireFields(
+    static SaltedKeySignature fromWireFields(
             @JsonProperty("sch") byte[] scheme,
             @JsonProperty("slt") int salt,
             @JsonProperty("pk") byte[] publicKey,
             @JsonProperty("sig") byte[] signature
     ) {
-        PQSignature pqsig = new PQSignature();
-        pqsig.scheme = copyOrNull(scheme);
-        pqsig.salt = salt;
-        pqsig.publicKey = copyOrNull(publicKey);
-        pqsig.signature = copyOrNull(signature);
-        return pqsig;
+        SaltedKeySignature sksig = new SaltedKeySignature();
+        sksig.scheme = copyOrNull(scheme);
+        sksig.salt = salt;
+        sksig.publicKey = copyOrNull(publicKey);
+        sksig.signature = copyOrNull(signature);
+        return sksig;
     }
 
     private static byte[] copyOrNull(byte[] bytes) {
@@ -125,13 +125,13 @@ public class PQSignature implements Serializable {
     /**
      * Uninitialized object used for serializer to ignore default values.
      */
-    public PQSignature() {
+    public SaltedKeySignature() {
     }
 
     @Override
     public boolean equals(Object obj) {
-        if (!(obj instanceof PQSignature)) return false;
-        PQSignature actual = (PQSignature) obj;
+        if (!(obj instanceof SaltedKeySignature)) return false;
+        SaltedKeySignature actual = (SaltedKeySignature) obj;
         return Arrays.equals(this.scheme, actual.scheme)
                 && this.salt == actual.salt
                 && Arrays.equals(this.publicKey, actual.publicKey)

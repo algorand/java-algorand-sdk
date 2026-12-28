@@ -2,7 +2,7 @@ package com.algorand.algosdk.account;
 
 import com.algorand.algosdk.crypto.*;
 import com.algorand.algosdk.signer.Falcon1024AlgorandSigner;
-import com.algorand.algosdk.signer.PQAlgorandSigner;
+import com.algorand.algosdk.signer.SaltedKeyAlgorandSigner;
 import com.algorand.algosdk.transaction.SignedTransaction;
 import com.algorand.algosdk.transaction.Transaction;
 import com.algorand.algosdk.transaction.TxnSigner;
@@ -97,7 +97,7 @@ public class LogicSigAccount {
      * @param signer the post-quantum signer of the delegating account
      * @return a delegated LogicSigAccount carrying the post-quantum signature
      */
-    public static LogicSigAccount delegatedPQ(byte[] logic, List<byte[]> args, PQAlgorandSigner signer)
+    public static LogicSigAccount delegatedSaltedKey(byte[] logic, List<byte[]> args, SaltedKeyAlgorandSigner signer)
             throws Exception {
         Objects.requireNonNull(signer, "signer must not be null");
         LogicsigSignature lsig = new LogicsigSignature(logic, args);
@@ -106,7 +106,7 @@ public class LogicSigAccount {
     }
 
     /**
-     * {@link #delegatedPQ} fixed to a Falcon-1024 signer.
+     * {@link #delegatedSaltedKey} fixed to a Falcon-1024 signer.
      * @param logic the bytes of the program
      * @param args the arguments of the program (may be null)
      * @param signer the Falcon-1024 signer of the delegating account
@@ -114,7 +114,7 @@ public class LogicSigAccount {
      */
     public static LogicSigAccount delegatedFalcon1024(byte[] logic, List<byte[]> args, Falcon1024AlgorandSigner signer)
             throws Exception {
-        return delegatedPQ(logic, args, signer);
+        return delegatedSaltedKey(logic, args, signer);
     }
 
     /**
@@ -134,7 +134,7 @@ public class LogicSigAccount {
         boolean hasMsig = lsig.msig != null;
 
         if (lsig.sigCount() > 1)
-            throw new IllegalArgumentException("Logicsig has too many signatures, at most one of Sig, Msig, LMsig, or PQsig may be defined");
+            throw new IllegalArgumentException("Logicsig has too many signatures, at most one of Sig, Msig, LMsig, or SKsig may be defined");
         if (hasSig) {
             if (signerPublicKey == null)
                 throw new IllegalArgumentException("Cannot generate LogicSigAccount from single-signed LogicSig and a null public key");
@@ -158,8 +158,8 @@ public class LogicSigAccount {
         boolean hasSig = this.lsig.sig != null;
         boolean hasLmsig = this.lsig.lmsig != null;
         boolean hasMsig = this.lsig.msig != null;
-        boolean hasPQsig = this.lsig.pqsig != null;
-        return hasSig || hasLmsig || hasMsig || hasPQsig;
+        boolean hasSKsig = this.lsig.sksig != null;
+        return hasSig || hasLmsig || hasMsig || hasSKsig;
     }
 
     /**
@@ -172,18 +172,18 @@ public class LogicSigAccount {
         boolean hasSig = this.lsig.sig != null;
         boolean hasLmsig = this.lsig.lmsig != null;
         boolean hasMsig = this.lsig.msig != null;
-        boolean hasPQsig = this.lsig.pqsig != null;
+        boolean hasSKsig = this.lsig.sksig != null;
 
         if (this.lsig.sigCount() > 1)
-            throw new IllegalArgumentException("Logicsig has too many signatures, at most one of Sig, Msig, LMsig, or PQsig may be defined");
+            throw new IllegalArgumentException("Logicsig has too many signatures, at most one of Sig, Msig, LMsig, or SKsig may be defined");
         if (hasSig) {
             byte[] sigKeyRaw = this.sigKey.getBytes();
             return new Address(sigKeyRaw);
         }
-        if (hasPQsig) {
+        if (hasSKsig) {
             // The signature carries the scheme, salt and public key of the
             // delegating account, so it fully determines the address.
-            return PQAddress.fromSignature(this.lsig.pqsig);
+            return SaltedAddress.fromSignature(this.lsig.sksig);
         }
         if (hasLmsig) {
             List<Ed25519PublicKey> pkFromSubSig = new ArrayList<>();

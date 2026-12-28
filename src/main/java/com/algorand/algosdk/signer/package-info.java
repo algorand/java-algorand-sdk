@@ -14,7 +14,7 @@
  * {@code Ed25519AlgorandSigner} additionally signs messages ("MX") and
  * program data; {@link com.algorand.algosdk.signer.Ed25519MultisigAlgorandSigner}
  * fills a multisig from several ed25519 callback signers.
- * {@link com.algorand.algosdk.signer.PQAlgorandSigner} is the generic base of
+ * {@link com.algorand.algosdk.signer.SaltedKeyAlgorandSigner} is the generic base of
  * the Falcon-1024 signer, for any 2-byte scheme.
  * <p>
  * For signing a single transaction, pair any of these with

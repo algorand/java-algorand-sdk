@@ -18,7 +18,7 @@ import java.util.Objects;
  * canonical salt is the lowest byte value (0-255) whose resulting 32-byte digest
  * does not decode to an ed25519 curve point.
  */
-public final class PQAddress implements Serializable {
+public final class SaltedAddress implements Serializable {
     private static final byte[] PQ_ADDRESS_PREFIX = "PQA".getBytes(StandardCharsets.UTF_8);
 
     // ed25519 field parameters: p = 2^255 - 19, d = -121665/121666 mod p
@@ -30,20 +30,20 @@ public final class PQAddress implements Serializable {
     private final Address address;
     private final int salt;
 
-    private PQAddress(Address address, int salt) {
+    private SaltedAddress(Address address, int salt) {
         this.address = address;
         this.salt = salt;
     }
 
     /**
      * Derive a post-quantum account address and its canonical salt.
-     * @param scheme 2-byte scheme identifier (e.g. {@link PQSignature#falcon1024Scheme()})
+     * @param scheme 2-byte scheme identifier (e.g. {@link SaltedKeySignature#falcon1024Scheme()})
      * @param publicKey the scheme's public key
      * @return the derived address with its canonical salt
      * @throws IllegalArgumentException if the scheme is not exactly 2 bytes
      * @throws NoSuchAlgorithmException if SHA-512/256 is unavailable
      */
-    public static PQAddress derive(byte[] scheme, byte[] publicKey) throws NoSuchAlgorithmException {
+    public static SaltedAddress derive(byte[] scheme, byte[] publicKey) throws NoSuchAlgorithmException {
         checkScheme(scheme);
         Objects.requireNonNull(publicKey, "publicKey must not be null");
 
@@ -52,7 +52,7 @@ public final class PQAddress implements Serializable {
         for (int salt = 0; salt <= 0xff; salt++) {
             byte[] candidate = digest(scheme, salt, publicKey);
             if (!isEd25519Point(candidate)) {
-                return new PQAddress(new Address(candidate), salt);
+                return new SaltedAddress(new Address(candidate), salt);
             }
         }
         throw new IllegalStateException("no canonical salt exists for this public key and scheme");
@@ -66,25 +66,25 @@ public final class PQAddress implements Serializable {
      * fully determined by the signature and does not have to be supplied out of
      * band. The salt must be the canonical one for the scheme and public key, as
      * in js-algorand-sdk and py-algorand-sdk.
-     * @param pqsig the post-quantum signature to derive the address from
+     * @param sksig the post-quantum signature to derive the address from
      * @return the address of the account the signature authorizes
      * @throws IllegalArgumentException if the signature's scheme is not exactly 2 bytes
      *         or its salt is not the canonical one
      * @throws NoSuchAlgorithmException if SHA-512/256 is unavailable
      */
-    public static Address fromSignature(PQSignature pqsig) throws NoSuchAlgorithmException {
-        Objects.requireNonNull(pqsig, "pqsig must not be null");
-        PQAddress derived = derive(pqsig.scheme, pqsig.publicKey);
-        if (derived.salt != pqsig.salt) {
+    public static Address fromSignature(SaltedKeySignature sksig) throws NoSuchAlgorithmException {
+        Objects.requireNonNull(sksig, "sksig must not be null");
+        SaltedAddress derived = derive(sksig.scheme, sksig.publicKey);
+        if (derived.salt != sksig.salt) {
             throw new IllegalArgumentException("invalid post-quantum signature salt: expected the canonical salt "
-                    + derived.salt + ", got " + pqsig.salt);
+                    + derived.salt + ", got " + sksig.salt);
         }
         return derived.address;
     }
 
     private static void checkScheme(byte[] scheme) {
-        if (scheme == null || scheme.length != PQSignature.SCHEME_LEN_BYTES) {
-            throw new IllegalArgumentException("post-quantum scheme must be " + PQSignature.SCHEME_LEN_BYTES +
+        if (scheme == null || scheme.length != SaltedKeySignature.SCHEME_LEN_BYTES) {
+            throw new IllegalArgumentException("post-quantum scheme must be " + SaltedKeySignature.SCHEME_LEN_BYTES +
                     " bytes, got " + (scheme == null ? "null" : scheme.length));
         }
     }
@@ -153,8 +153,8 @@ public final class PQAddress implements Serializable {
 
     @Override
     public boolean equals(Object obj) {
-        if (!(obj instanceof PQAddress)) return false;
-        PQAddress actual = (PQAddress) obj;
+        if (!(obj instanceof SaltedAddress)) return false;
+        SaltedAddress actual = (SaltedAddress) obj;
         return this.salt == actual.salt && this.address.equals(actual.address);
     }
 

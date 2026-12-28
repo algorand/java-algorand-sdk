@@ -2,8 +2,8 @@ package com.algorand.algosdk.signer;
 
 import com.algorand.algosdk.crypto.Address;
 import com.algorand.algosdk.crypto.LogicsigSignature;
-import com.algorand.algosdk.crypto.PQAddress;
-import com.algorand.algosdk.crypto.PQSignature;
+import com.algorand.algosdk.crypto.SaltedAddress;
+import com.algorand.algosdk.crypto.SaltedKeySignature;
 import com.algorand.algosdk.transaction.SignedTransaction;
 import com.algorand.algosdk.transaction.Transaction;
 import com.algorand.algosdk.transaction.TxnSigner;
@@ -28,7 +28,7 @@ import java.util.Objects;
  * registers later can be driven without waiting for its own subclass, as
  * py-algorand-sdk's PQAlgorandSigner also allows.
  */
-public class PQAlgorandSigner implements TxnSigner {
+public class SaltedKeyAlgorandSigner implements TxnSigner {
     private final byte[] publicKey;
     private final RawSigner signer;
     private final byte[] scheme;
@@ -39,18 +39,18 @@ public class PQAlgorandSigner implements TxnSigner {
      * @param publicKey the scheme's public key
      * @param signer callback that returns a raw post-quantum signature over the
      *               given preimage bytes
-     * @param scheme 2-byte scheme identifier (e.g. {@link PQSignature#falcon1024Scheme()})
+     * @param scheme 2-byte scheme identifier (e.g. {@link SaltedKeySignature#falcon1024Scheme()})
      * @throws IllegalArgumentException if the scheme is not exactly 2 bytes
      * @throws NoSuchAlgorithmException if SHA-512/256 is unavailable
      */
-    public PQAlgorandSigner(byte[] publicKey, RawSigner signer, byte[] scheme) throws NoSuchAlgorithmException {
+    public SaltedKeyAlgorandSigner(byte[] publicKey, RawSigner signer, byte[] scheme) throws NoSuchAlgorithmException {
         Objects.requireNonNull(publicKey, "publicKey must not be null");
         // Copied so a later mutation of the caller's array cannot desynchronise
         // the serialized key from the address already derived from it.
         this.publicKey = Arrays.copyOf(publicKey, publicKey.length);
         this.signer = Objects.requireNonNull(signer, "signer must not be null");
         this.scheme = scheme == null ? null : Arrays.copyOf(scheme, scheme.length);
-        PQAddress derived = PQAddress.derive(this.scheme, this.publicKey);
+        SaltedAddress derived = SaltedAddress.derive(this.scheme, this.publicKey);
         this.address = derived.getAddress();
         this.salt = derived.getSalt();
     }
@@ -89,8 +89,8 @@ public class PQAlgorandSigner implements TxnSigner {
      */
     @Override
     public boolean equals(Object obj) {
-        if (!(obj instanceof PQAlgorandSigner)) return false;
-        PQAlgorandSigner actual = (PQAlgorandSigner) obj;
+        if (!(obj instanceof SaltedKeyAlgorandSigner)) return false;
+        SaltedKeyAlgorandSigner actual = (SaltedKeyAlgorandSigner) obj;
         return Arrays.equals(this.scheme, actual.scheme)
                 && this.salt == actual.salt
                 && Arrays.equals(this.publicKey, actual.publicKey);
@@ -103,8 +103,8 @@ public class PQAlgorandSigner implements TxnSigner {
         return 31 * result + Arrays.hashCode(this.publicKey);
     }
 
-    private PQSignature sign(byte[] preimage) throws Exception {
-        return new PQSignature(this.scheme, this.salt, this.publicKey, this.signer.sign(preimage));
+    private SaltedKeySignature sign(byte[] preimage) throws Exception {
+        return new SaltedKeySignature(this.scheme, this.salt, this.publicKey, this.signer.sign(preimage));
     }
 
     @Override
@@ -138,7 +138,7 @@ public class PQAlgorandSigner implements TxnSigner {
         if (lsig.sigCount() > 0) {
             throw new IllegalStateException("LogicsigSignature already has a signature");
         }
-        lsig.pqsig = this.sign(lsig.bytesToSignPQ(this.getAddress()));
+        lsig.sksig = this.sign(lsig.bytesToSignSaltedKey(this.getAddress()));
         return lsig;
     }
 }
