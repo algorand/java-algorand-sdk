@@ -228,7 +228,7 @@ public class LogicsigSignature {
      * Perform signature verification against the sender address
      * @param singleSigner only used in the case of a delegated LogicSig whose delegating account
      *                     is backed by a single private key
-     * @return boolean
+     * @return boolean; always false for a post-quantum signature, which cannot be verified locally
      */
     public boolean verify(Address singleSigner) throws NoSuchAlgorithmException {
         if (this.logic == null) {
@@ -268,16 +268,8 @@ public class LogicsigSignature {
             return this.msig.verify(this.bytesToSign());
 
         if (this.sksig != null) {
-            // There is no local post-quantum signature verification; consensus
-            // verifies the signature bytes. Here we only confirm that the address
-            // the signature authorizes -- derived from the scheme, salt and public
-            // key it carries, exactly as consensus resolves it -- is the
-            // delegating account.
-            try {
-                return SaltedAddress.fromSignature(this.sksig).equals(singleSigner);
-            } catch (Exception ex) {
-                return false;
-            }
+            // A post-quantum signature cannot be verified locally, so this must not report success
+            return false;
         }
 
         return true;

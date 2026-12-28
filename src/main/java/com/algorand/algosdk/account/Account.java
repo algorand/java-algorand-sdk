@@ -592,7 +592,11 @@ public class Account {
     public static SignedTransaction signLogicTransactionWithAddress(LogicsigSignature lsig, Address lsigAddr, Transaction tx)
             throws IllegalArgumentException, IOException {
         try {
-            if (!lsig.verify(lsigAddr))
+            // verify() cannot validate a post-quantum signature, so check only the address it authorizes
+            boolean verified = lsig.sksig != null && lsig.logic != null && lsig.sigCount() == 1
+                    ? SaltedAddress.fromSignature(lsig.sksig).equals(lsigAddr)
+                    : lsig.verify(lsigAddr);
+            if (!verified)
                 throw new IllegalArgumentException("verification failed on logic sig");
         } catch (NoSuchAlgorithmException ex) {
             throw new IllegalArgumentException("verification failed on logic sig", ex);

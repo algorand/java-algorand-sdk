@@ -393,11 +393,13 @@ public class TestPQ {
         byte[] program = b64(fx.get("signer").get("lsig"));
         Falcon1024AlgorandSigner signer = new Falcon1024AlgorandSigner(pk, bytes -> DUMMY_FALCON_SIG);
         LogicsigSignature lsig = signer.signLogicsig(new LogicsigSignature(program));
-        // verify() re-derives the delegating address from the PQ public key and
-        // confirms it matches
-        assertThat(lsig.verify(signer.getAddress())).isTrue();
-        // a mismatched delegating address must not verify
-        assertThat(lsig.verify(new Address())).isFalse();
+        // verify() cannot validate a post-quantum signature, so it never reports success
+        assertThat(lsig.verify(signer.getAddress())).isFalse();
+        // signing checks the delegating address instead
+        Transaction txn = Encoder.decodeFromMsgPack(fx.get("txnBlob").asText(), Transaction.class);
+        assertThat(Account.signLogicTransactionWithAddress(lsig, signer.getAddress(), txn).lSig).isEqualTo(lsig);
+        assertThatThrownBy(() -> Account.signLogicTransactionWithAddress(lsig, new Address(), txn))
+                .hasMessageContaining("verification failed on logic sig");
     }
 
     @Test
