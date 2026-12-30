@@ -77,8 +77,8 @@ public class Ed25519MultisigAlgorandSigner implements TxnSigner {
             SignedTransaction stx = new SignedTransaction(tx, mSig, tx.txID());
             // if the transaction sender address is not the multisig address, set
             // the auth address to the multisig address
-        Address msigAddr = msig.toAddress();
-        stx.authAddr(msigAddr);
+            Address msigAddr = msig.toAddress();
+            stx.authAddr(msigAddr);
             sTxn[i] = stx;
         }
         return sTxn;

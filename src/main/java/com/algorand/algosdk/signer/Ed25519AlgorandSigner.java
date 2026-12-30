@@ -137,9 +137,7 @@ public class Ed25519AlgorandSigner implements TxnSigner {
 
     /**
      * Two signers for the same public key are equal, whatever callback backs
-     * them. This lets
-     * {@link com.algorand.algosdk.transaction.AtomicTransactionComposer} collapse
-     * equivalent signers into one signing call.
+     * them.
      */
     @Override
     public boolean equals(Object obj) {
