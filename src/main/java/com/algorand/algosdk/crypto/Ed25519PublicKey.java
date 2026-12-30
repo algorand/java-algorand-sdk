@@ -12,6 +12,8 @@ import java.util.Arrays;
  */
 @JsonInclude(JsonInclude.Include.NON_DEFAULT)
 public class Ed25519PublicKey implements Serializable {
+    // The computed default before hashCode() was added, so earlier Java-serialized transactions stay readable
+    private static final long serialVersionUID = -3447401102162543602L;
     public static final int KEY_LEN_BYTES  = 32;
     /**
      * The raw bytes.
@@ -39,11 +41,16 @@ public class Ed25519PublicKey implements Serializable {
 
     @JsonValue
     public byte[] getBytes() {
-        return this.bytes;
+        return Arrays.copyOf(this.bytes, this.bytes.length);
     }
 
     @Override
     public boolean equals(Object obj) {
         return obj instanceof Ed25519PublicKey && Arrays.equals(this.bytes, ((Ed25519PublicKey) obj).bytes);
+    }
+
+    @Override
+    public int hashCode() {
+        return Arrays.hashCode(this.bytes);
     }
 }

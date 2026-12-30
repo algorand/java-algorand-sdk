@@ -502,6 +502,9 @@ public class Account {
      * @throws IOException
      */
     public LogicsigSignature signLogicsig(LogicsigSignature lsig) throws IOException {
+        if (lsig.sksig != null) {
+            throw new IllegalStateException("LogicsigSignature already has a post-quantum signature");
+        }
         Signature sig;
         try {
             byte[] bytesToSign = lsig.bytesToSign();
@@ -521,6 +524,9 @@ public class Account {
      * @throws IOException
      */
     public LogicsigSignature signLogicsig(LogicsigSignature lsig, MultisigAddress ma) throws IOException {
+        if (lsig.sksig != null) {
+            throw new IllegalStateException("LogicsigSignature already has a post-quantum signature");
+        }
         Ed25519PublicKey myPK = this.getEd25519PublicKey();
         int myIndex = ma.publicKeys.indexOf(myPK);
         if (myIndex == -1) {
@@ -586,7 +592,11 @@ public class Account {
     public static SignedTransaction signLogicTransactionWithAddress(LogicsigSignature lsig, Address lsigAddr, Transaction tx)
             throws IllegalArgumentException, IOException {
         try {
-            if (!lsig.verify(lsigAddr))
+            // verify() cannot validate a post-quantum signature, so check only the address it authorizes
+            boolean verified = lsig.sksig != null && lsig.logic != null && lsig.sigCount() == 1
+                    ? SaltedAddress.fromSignature(lsig.sksig).equals(lsigAddr)
+                    : lsig.verify(lsigAddr);
+            if (!verified)
                 throw new IllegalArgumentException("verification failed on logic sig");
         } catch (NoSuchAlgorithmException ex) {
             throw new IllegalArgumentException("verification failed on logic sig", ex);
@@ -613,6 +623,7 @@ public class Account {
         boolean hasSig = lsig.sig != null;
         boolean hasLmsig = lsig.lmsig != null;
         boolean hasMsig = lsig.msig != null;
+        boolean hasSKsig = lsig.sksig != null;
         Address lsigAddr;
         try {
             if (hasSig) {
@@ -621,6 +632,8 @@ public class Account {
                 lsigAddr = lsig.lmsig.convertToMultisigAddress().toAddress();
             } else if (hasMsig) {
                 lsigAddr = lsig.msig.convertToMultisigAddress().toAddress();
+            } else if (hasSKsig) {
+                lsigAddr = SaltedAddress.fromSignature(lsig.sksig);
             } else {
                 lsigAddr = lsig.toAddress();
             }
